@@ -1203,21 +1203,42 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
     }
   }
 
-  const explicitStage = /\b(startup|start-up|seed[- ]stage|pre[- ]seed|series [a-f]|growth[- ]stage|scale[- ]up|small business|enterprise|public company|nonprofit|non-profit)\b/i.test(text);
+  const explicitStage = /\b(startup|start-up|seed[- ]stage|pre[- ]seed|series [a-f]|growth[- ]stage|scale[- ]up|mid[- ]market|medium[- ]sized|enterprise|multinational|global company|public company|public sector|government agency|ngo|nonprofit|non-profit|development organisation|development organization)\b/i.test(text);
+  const companyStageMatches = (selection: string) => {
+    const value = normalizeSignal(selection);
+    if (value.includes('early-stage startup')) return /\b(pre[- ]seed|seed[- ]stage|early[- ]stage startup|early stage startup|startup|start-up)\b/i.test(text);
+    if (value.includes('growth-stage startup')) return /\b(growth[- ]stage startup|growth stage startup|scale[- ]up|series [bcde]|high[- ]growth startup|venture[- ]backed startup)\b/i.test(text);
+    if (value.includes('established mid-market')) return /\b(mid[- ]market|medium[- ]sized (company|business|organisation|organization)|established mid[- ]size|mid[- ]sized (company|business))\b/i.test(text);
+    if (value.includes('large enterprise')) return /\b(large enterprise|enterprise|large corporation|large company|large organisation|large organization)\b/i.test(text);
+    if (value.includes('multinational')) return /\b(multinational|multi[- ]national|global company|international corporation)\b/i.test(text);
+    if (value.includes('public sector')) return /\b(public sector|government agency|government department|state[- ]owned|public administration)\b/i.test(text);
+    if (value.includes('ngo') || value.includes('development organisation') || value.includes('development organization')) return /\b(ngo|nonprofit|non[- ]profit|development organisation|development organization|humanitarian organisation|humanitarian organization)\b/i.test(text);
+    return containsEvidencePhrase(text, selection);
+  };
   if (profile.preferredCompanyStages?.length) {
     if (!explicitStage) gaps.push('The employer stage or company scale is not explicit in the posting.');
     else {
-      const matched = profile.preferredCompanyStages.some(value => containsEvidencePhrase(text, value));
+      const matched = profile.preferredCompanyStages.some(companyStageMatches);
       scores.push(matched ? 95 : 20);
       evidence.push(`Company-stage preference: ${matched ? 'supported' : 'appears inconsistent'} with explicit posting language.`);
     }
   }
 
+  const teamEnvironmentMatches = (selection: string) => {
+    const value = normalizeSignal(selection);
+    if (value.includes('independent ownership')) return /\b(independent ownership|individual ownership|work independently|autonomous ownership|own workstream)\b/i.test(text);
+    if (value.includes('small cross-functional team')) return /\b(small team|lean team|cross[- ]functional team|multidisciplinary team)\b/i.test(text);
+    if (value.includes('structured department')) return /\b(structured department|established department|clear reporting lines|well[- ]defined processes|standardi[sz]ed processes)\b/i.test(text);
+    if (value.includes('client-facing team')) return /\b(client[- ]facing|customer[- ]facing|stakeholder[- ]facing|external clients)\b/i.test(text);
+    if (value.includes('research-led team')) return /\b(research[- ]led|research[- ]driven|research team|research function|evidence[- ]led team)\b/i.test(text);
+    if (value.includes('people-management role')) return /\b(people management|manage a team|direct reports|team lead|supervise staff|line management)\b/i.test(text);
+    return containsEvidencePhrase(text, selection);
+  };
   if (profile.preferredTeamEnvironments?.length) {
-    const explicitTeamSignal = /\b(cross[- ]functional|distributed team|remote team|small team|lean team|large team|global team|independent work|collaborative team|close collaboration|matrixed team)\b/i.test(text);
+    const explicitTeamSignal = /\b(cross[- ]functional|distributed team|remote team|small team|lean team|large team|global team|independent ownership|individual ownership|collaborative team|close collaboration|matrixed team|structured department|client[- ]facing|customer[- ]facing|research[- ]led|research[- ]driven|people management|direct reports|team lead|clear reporting lines)\b/i.test(text);
     if (!explicitTeamSignal) gaps.push('Team environment is not described clearly enough to compare with your preference.');
     else {
-      const matched = profile.preferredTeamEnvironments.some(value => containsEvidencePhrase(text, value));
+      const matched = profile.preferredTeamEnvironments.some(teamEnvironmentMatches);
       scores.push(matched ? 92 : 25);
       evidence.push(`Team environment: explicit posting language ${matched ? 'aligns' : 'may not align'} with your preference.`);
     }
@@ -1263,10 +1284,20 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   }
 
   if (profile.shiftPreference?.length) {
-    const explicitShift = /\b(day shift|night shift|evening shift|overnight|rotating shift|rotational shift|flexible hours|standard hours|weekend shift)\b/i.test(text);
+    const explicitShift = /\b(day shift|night shift|evening shift|overnight|rotating shift|rotational shift|flexible hours|standard business hours|standard hours|weekend shift|weekend availability)\b/i.test(text);
     if (!explicitShift) gaps.push('Shift or working-hour expectations are not explicit in the posting.');
     else {
-      const matched = profile.shiftPreference.some(value => containsEvidencePhrase(text, value));
+      const shiftMatches = (selection: string) => {
+        const value = normalizeSignal(selection);
+        if (value === 'standard business hours') return /\b(standard business hours|regular business hours|monday to friday|monday-friday|9 to 5|9am to 5pm)\b/i.test(text);
+        if (value === 'flexible hours') return /\b(flexible hours|flexible schedule|flexitime|flextime)\b/i.test(text);
+        if (value === 'evening shift') return /\b(evening shift|evening hours|late shift)\b/i.test(text);
+        if (value === 'night shift') return /\b(night shift|overnight shift|overnight hours|night hours)\b/i.test(text);
+        if (value === 'rotational shift') return /\b(rotating shift|rotational shift|shift rotation|rotating schedule)\b/i.test(text);
+        if (value === 'weekend availability') return /\b(weekend availability|weekends required|weekend work|weekend shifts)\b/i.test(text);
+        return containsEvidencePhrase(text, selection);
+      };
+      const matched = profile.shiftPreference.some(shiftMatches);
       scores.push(matched ? 95 : 20);
       evidence.push(`Shift preference: ${matched ? 'matches' : 'may conflict with'} explicit working-hour language.`);
     }
@@ -1278,6 +1309,17 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
       scores.push(90);
       evidence.push(`Explicit posting references align with priorities: ${matches.join(', ')}.`);
     } else gaps.push('The posting does not explicitly address the personal work priorities selected in your profile.');
+  }
+
+  if (profile.relocationPreference && profile.relocationPreference !== 'Not specified') {
+    const currentCountry = countryFromLocation(profile.profileLocation || '');
+    const postingCountry = countryFromLocation(job.location || '');
+    const requiresRelocation = Boolean(currentCountry && postingCountry && currentCountry !== postingCountry && job.workStyle !== 'Remote');
+    if (requiresRelocation) {
+      const score = profile.relocationPreference === 'Not open' ? 12 : profile.relocationPreference === 'Open' ? 92 : 60;
+      scores.push(score);
+      evidence.push(`Relocation: the posting is in ${postingCountry} and the saved preference is ${profile.relocationPreference.toLowerCase()}.`);
+    } else if (!postingCountry || !currentCountry) gaps.push('Relocation cannot be compared because the posting country or current profile country is not explicit.');
   }
 
   const industryTerms = industryAliases(job.industry);
