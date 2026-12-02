@@ -487,6 +487,10 @@ function WorkspaceClient() {
     setIsDraggingFileOver(false);
 
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      if (e.dataTransfer.files.length > 1) {
+        showToast('Drop one job posting at a time so each document can be checked and assessed separately.');
+        return;
+      }
       const file = e.dataTransfer.files[0];
       if (getImageMimeType(file)) {
         void (async () => {
@@ -554,11 +558,21 @@ function WorkspaceClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: externalUrl })
       })
-        .then((res) => res.json())
+        .then(async (res) => {
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error || 'The job page could not be fetched.');
+          return data;
+        })
         .then((data) => {
           const fetched = { ...(data?.job || {}), sourceUrl: externalUrl } as Partial<Job>;
+          const hasReliableRole = Boolean(fetched.title && fetched.title !== 'Untitled role');
+          const hasPastedSource = Boolean((pastedDetails.title && pastedDetails.title !== 'Untitled role') || (pastedDetails.description && pastedDetails.description.trim().length >= 100));
+          if (!hasReliableRole && !hasPastedSource) {
+            showToast(data?.warning || 'The page did not expose a reliable job title or readable posting text. Nothing was added. Paste the description or try another source URL.');
+            return;
+          }
           handleAddJob({ ...mergeParsedJobFacts(pastedDetails, fetched), stage: targetStage });
-          if (data?.status === 'fallback_needed' && !pastedDetails.title) showToast(data.warning || 'The page could not be fully read. Open the job to complete missing details.');
+          if (data?.status === 'fallback_needed') showToast(data.warning || 'Some posting details need manual review before relying on the assessment.');
         })
         .catch((error) => {
           const hasUsablePastedDetails = Boolean(
