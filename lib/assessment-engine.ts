@@ -364,10 +364,16 @@ export function getJobClarificationQuestions(job: Job, profile: UserProfileAsses
   if (job.salaryRange && job.salaryRange !== 'N/A' && profile.minSalaryExpectation <= 0) {
     add({ key: jobClarificationKey('Compensation', 'posted-range'), category: 'Compensation', label: 'Posted compensation', prompt: `Is the salary range shown in this job posting acceptable to you?`, required: false });
   }
-  // Keep free-form job requirements in the posting and use them in contextual
-  // relevance analysis. They are not atomic yes/no claims, so never turn whole
-  // sentences into clarification prompts. The structured questions above cover
-  // facts that a candidate can answer consistently and that map to scoring.
+  const profileContext = [profile.cvSummary, profile.workExperience, profile.cvRawText, ...(profile.educationBackground || []), ...(profile.achievements || []), ...(profile.notableProjects || []), ...(profile.certifications || [])].filter(Boolean).join(' ');
+  const alreadyStructured = (line: string) => /\b(?:years? of experience|\d+\+? years?|bachelor|master|phd|degree|diploma|visa|work authorization|salary|compensation|remote|hybrid|on.?site)\b/i.test(line)
+    || skillSignals.some(skill => containsEvidencePhrase(line, skill))
+    || (job.requiredEducation || []).some(item => containsEvidencePhrase(line, item));
+  (job.requirements || []).forEach((requirement, index) => {
+    const cleanRequirement = requirement.trim().replace(/^[-*•▪◦]\s*/, '');
+    if (cleanRequirement.length < 12 || alreadyStructured(cleanRequirement) || containsEvidencePhrase(profileContext, cleanRequirement)) return;
+    const key = jobClarificationKey('Other', cleanRequirement);
+    add({ key, category: 'Other', label: cleanRequirement.length > 92 ? `${cleanRequirement.slice(0, 89)}…` : cleanRequirement, prompt: `Does this requirement apply to you, and can you meet it as written: “${cleanRequirement}”?`, required: true });
+  });
   return questions;
 }
 const SKILL_ALIASES: Record<string, string[]> = {
@@ -612,32 +618,32 @@ export function calculateSkillFit(job: Job, profile: UserProfileAssessment): Sco
     ...preferred.map(signal => ({ signal, priority: 'Preferred' as const, weight: 1.7 })),
     ...additionalSignals.map(signal => ({ signal, priority: 'Additional' as const, weight: 0.7 }))
   ];
-  const hasProfileEvidence = Boolean(profile.jobClarifications?.some(item => item.jobId === job.id && item.category === 'Skill') || profile.skillRecords?.some(item => item.priority !== 'Interested') || profile.primarySkills?.length || profile.secondarySkills?.length || profile.tools?.length || profile.workExperience || profile.workHistory?.length || profile.cvSummary || profile.notableProjects?.length || profile.achievements?.length || profile.certifications?.length || profile.customFields?.some(field => field.enabled !== false && field.value.trim()) || profile.educationBackground?.length);
+  const hasProfileEvidence = Boolean(profile.jobClarifications?.some(item => item.jobId === job.id) || profile.skillRecords?.some(item => item.priority !== 'Interested') || profile.primarySkills?.length || profile.secondarySkills?.length || profile.tools?.length || profile.workExperience || profile.workHistory?.length || profile.cvSummary || profile.notableProjects?.length || profile.achievements?.length || profile.certifications?.length || profile.customFields?.some(field => field.enabled !== false && field.value.trim()) || profile.educationBackground?.length);
   if (!signalRows.length || !hasProfileEvidence) return unscored(
     'A defensible skill-fit score needs identifiable role capabilities and usable candidate evidence. Missing profile facts are not interpreted as lack of ability.',
     [!signalRows.length ? 'The posting did not yield usable skills or capability signals.' : 'Add CV work history, project examples, education and confirmed skills.']
   );
   const results = signalRows.map(row => ({ ...row, evidence: evidenceStrength(row.signal, profile, job.id) }));
+  const unansweredRequired = results.filter(item => item.priority === 'Required' && !item.evidence);
+  if (unansweredRequired.length) return unscored(
+    `The posting has ${unansweredRequired.length} required capability item(s) that are neither evidenced nor answered. Confirm each missing requirement in this job's clarification panel before relying on a skill rating.`,
+    unansweredRequired.map(item => `Awaiting confirmation: ${item.signal}`)
+  );
   const evidencedRows = results.filter(item => item.evidence);
-  const totalWeight = results.reduce((sum, item) => sum + item.weight, 0);
-  if (!evidencedRows.length || totalWeight <= 0) return unscored('There is not enough job-specific capability evidence to produce a defensible skill rating.', ['Add work or project examples, or record relevant skills in your profile.']);
-  // A drag-and-drop assessment must be useful immediately. Unknown capabilities
-  // remain explicitly unverified, and are assigned a neutral prior for the
-  // provisional aggregate rather than treated as either a pass or a failure.
-  // Coverage and confidence fall as more requirements remain unsupported.
-  const unknownNeutralScore = 50;
-  const score = Math.round(results.reduce((sum, item) => sum + (item.evidence?.score ?? unknownNeutralScore) * item.weight, 0) / totalWeight);
+  const totalWeight = evidencedRows.reduce((sum, item) => sum + item.weight, 0);
+  if (!evidencedRows.length || totalWeight <= 0) return unscored('There is not enough job-specific capability evidence to produce a defensible skill rating.', ['Confirm missing skills or add work and project examples.']);
+  const score = Math.round(evidencedRows.reduce((sum, item) => sum + (item.evidence?.score ?? 0) * item.weight, 0) / totalWeight);
   const requiredRows = results.filter(item => item.priority === 'Required');
   const preferredRows = results.filter(item => item.priority === 'Preferred');
   const additionalRows = results.filter(item => item.priority === 'Additional');
-  const mean = (rows: typeof results) => rows.length ? Math.round(rows.reduce((sum, item) => sum + (item.evidence?.score ?? unknownNeutralScore), 0) / rows.length) : null;
+  const mean = (rows: typeof results) => { const known = rows.filter(item => item.evidence); return known.length ? Math.round(known.reduce((sum, item) => sum + (item.evidence?.score ?? 0), 0) / known.length) : null; };
   const matched = results.filter(item => item.evidence && item.evidence.score > 0);
   const direct = matched.filter(item => item.evidence?.source !== 'Adjacent skill');
   const transferable = matched.filter(item => item.evidence?.source === 'Adjacent skill');
   const evidenceCoverage = Math.round(results.filter(item => item.evidence).length / results.length * 100);
   const jobQuality = postingCompleteness(job);
   const profileQuality = profileCompleteness(profile);
-  const convictionLevel: ScoreBreakdown['convictionLevel'] = jobQuality >= 65 && profileQuality >= 65 && evidenceCoverage >= 75 ? 'High' : jobQuality >= 40 && profileQuality >= 40 && evidenceCoverage >= 45 ? 'Moderate' : 'Guarded';
+  const convictionLevel: ScoreBreakdown['convictionLevel'] = jobQuality >= 65 && profileQuality >= 65 && evidenceCoverage >= 65 ? 'High' : jobQuality >= 40 && profileQuality >= 40 ? 'Moderate' : 'Guarded';
   const components = [
     ...(requiredRows.length ? [{ name: 'Required capabilities', weight: 70, pointsScored: mean(requiredRows)!, maxPoints: 100, feedback: `${requiredRows.filter(item => item.evidence).length}/${requiredRows.length} required signals are evidenced or explicitly answered. Missing required signals count as gaps; self-reported and academic evidence are graded below demonstrated outcomes.` }] : []),
     ...(preferredRows.length ? [{ name: 'Preferred capabilities', weight: 20, pointsScored: mean(preferredRows)!, maxPoints: 100, feedback: `${preferredRows.filter(item => item.evidence).length}/${preferredRows.length} preferred signals have profile support.` }] : []),
@@ -646,23 +652,21 @@ export function calculateSkillFit(job: Job, profile: UserProfileAssessment): Sco
   const evidenceDetails: NonNullable<ScoreBreakdown['evidenceDetails']> = results.map(item => ({
     signal: item.signal,
     score: item.evidence?.score ?? null,
-    basis: item.evidence?.label || 'Not found in the current profile evidence. This remains unverified, not an assumed inability; add a work or project example, or confirm it optionally.',
+    basis: item.evidence?.label || 'No evidence found in the current CV summary, skills, education, work-history lines or project records. Confirm whether this capability exists but is missing from the profile.',
     priority: item.priority,
     match: !item.evidence || item.evidence.score <= 0 ? 'No evidence' : item.evidence.source === 'Adjacent skill' ? 'Transferable' : 'Direct',
     source: item.evidence?.source || 'No matching source'
   }));
-  const confirmedRequiredGaps = requiredRows.filter(item => item.evidence && item.evidence.score <= 0).map(item => item.signal);
-  const unverifiedRequired = requiredRows.filter(item => !item.evidence).map(item => item.signal);
+  const missingRequired = requiredRows.filter(item => !item.evidence || item.evidence.score <= 0).map(item => item.signal);
   const strengths = direct.sort((a, b) => (b.evidence?.score || 0) - (a.evidence?.score || 0)).slice(0, 8).map(item => `${item.signal} (${item.evidence?.source})`);
   const risks = [
-    ...(confirmedRequiredGaps.length ? [`Confirmed required capability gaps: ${confirmedRequiredGaps.slice(0, 6).join(', ')}`] : []),
-    ...(unverifiedRequired.length ? [`Required capabilities not yet evidenced: ${unverifiedRequired.slice(0, 6).join(', ')}`] : []),
+    ...(missingRequired.length ? [`Required capability gaps: ${missingRequired.slice(0, 6).join(', ')}`] : []),
     ...(transferable.length ? [`Adjacent, not equivalent: ${transferable.slice(0, 5).map(item => item.signal).join(', ')}`] : []),
-    ...(evidenceCoverage < 50 ? ['Less than half of the extracted role signals have a profile evidence source; treat this provisional score cautiously.'] : [])
+    ...(evidenceCoverage < 50 ? ['Less than half of the extracted role signals have a profile evidence source.'] : [])
   ];
   return {
     score, ratingTier: scoreTier(score), convictionLevel, evidenceDetails, evidenceCoverage, dataQuality: Math.round((jobQuality + profileQuality) / 2), components,
-    verdict: `${score}/100 provisional capability alignment. ${direct.length} direct-evidence signals, ${transferable.length} adjacent-only signals, and ${results.length - matched.length} unverified or unsupported signals. Unknown signals are neutral, never counted as proven. This is not a proficiency test or hiring probability.`,
+    verdict: `${score}/100 evidence-weighted capability alignment. ${direct.length} direct-evidence signals, ${transferable.length} adjacent-only signals, and ${results.length - matched.length} without profile evidence. This is not a proficiency test or hiring probability.`,
     keyStrengths: strengths,
     riskFactors: risks
   };
@@ -1139,9 +1143,14 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     : workRelevance === null ? projectRelevanceScore
       : projectRelevanceScore === null ? workRelevance
         : Math.round(workRelevance * 0.75 + projectRelevanceScore * 0.25);
-  // Legacy free-form requirement answers (category 'Other') are intentionally
-  // ignored. A whole sentence cannot be scored reliably from a bare Yes/No.
-  const adjustedResponsibilityScore = responsibilityScore;
+  const otherRequirementAnswers = (profile.jobClarifications || []).filter(item => item.jobId === job.id && item.category === 'Other' && item.answer !== 'Not sure');
+  const otherRequirementScore = otherRequirementAnswers.length
+    ? Math.round(otherRequirementAnswers.reduce((sum, item) => sum + (item.answer === 'Yes' ? 72 : 0), 0) / otherRequirementAnswers.length)
+    : null;
+  const adjustedResponsibilityScore = responsibilityScore === null
+    ? otherRequirementScore
+    : otherRequirementScore === null ? responsibilityScore
+      : Math.round(responsibilityScore * 0.7 + otherRequirementScore * 0.3);
 
   const yearsClarification = clarificationFor(profile, job.id, jobClarificationKey('Experience', 'minimum-years'));
   const yearsScore = job.minimumYearsExperience && profile.yearsOfExperience > 0
@@ -1219,8 +1228,8 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   const careerScore = excluded.length ? 8 : careerInputs.length ? Math.round(careerInputs.reduce((sum, score) => sum + score, 0) / careerInputs.length) : null;
 
   const rows: Array<{ id: AssessmentFactorId; rawScore: number | null; support: string[]; gaps: string[]; explanation: string }> = [
-    { id: 'responsibilities', rawScore: adjustedResponsibilityScore, support: [workRelevance !== null ? 'Candidate work history compared with role duties' : '', projectRelevanceScore !== null ? 'Project experience compared with role duties' : ''].filter(Boolean), gaps: [...(workRelevance === null ? ['Add role-by-role responsibilities, stakeholders and deliverables.'] : [])], explanation: adjustedResponsibilityScore === null ? 'Not rated: there is not enough work or project evidence to compare against the responsibilities.' : 'Compares described work and project tasks with the responsibilities. Free-form requirement sentences are retained for review, not scored from generic Yes/No responses.' },
-    { id: 'skills', rawScore: skillFit.notScored ? null : skillFit.score, support: (skillFit.evidenceDetails || []).filter(item => item.match === 'Direct').slice(0, 5).map(item => `${item.signal}: ${item.source || 'profile evidence'}`), gaps: (skillFit.evidenceDetails || []).filter(item => item.priority === 'Required' && item.match === 'No evidence').slice(0, 5).map(item => `Required skill not yet evidenced: ${item.signal}`), explanation: skillFit.notScored ? 'Not rated: the posting or candidate profile does not contain enough capability evidence.' : 'Required capabilities carry more weight than preferred and additional signals. Unanswered capabilities remain unverified and use a neutral provisional value; evidence coverage lowers confidence. A skill label is weaker evidence than a real work or project example.' },
+    { id: 'responsibilities', rawScore: adjustedResponsibilityScore, support: [workRelevance !== null ? 'Candidate work history compared with role duties' : '', projectRelevanceScore !== null ? 'Project experience compared with role duties' : '', otherRequirementAnswers.length ? `${otherRequirementAnswers.length} job-specific requirement(s) explicitly answered` : ''].filter(Boolean), gaps: [...(workRelevance === null ? ['Add role-by-role responsibilities, stakeholders and deliverables.'] : []), ...otherRequirementAnswers.filter(item => item.answer === 'No').map(item => `Requirement not met: ${item.label}`)], explanation: adjustedResponsibilityScore === null ? 'Not rated: there is not enough work, project or explicit requirement evidence to compare against the responsibilities.' : 'Compares described work and project tasks with the responsibilities and explicit job-specific requirement confirmations.' },
+    { id: 'skills', rawScore: skillFit.notScored ? null : skillFit.score, support: (skillFit.evidenceDetails || []).filter(item => item.match === 'Direct').slice(0, 5).map(item => `${item.signal}: ${item.source || 'profile evidence'}`), gaps: (skillFit.evidenceDetails || []).filter(item => item.priority === 'Required' && item.match === 'No evidence').slice(0, 5).map(item => `Required skill not evidenced: ${item.signal}`), explanation: skillFit.notScored ? 'Not rated: the posting or candidate profile does not contain enough capability evidence.' : 'Required capabilities carry more weight than preferred and additional signals. A skill label is weaker evidence than a real work or project example.' },
     { id: 'experience', rawScore: yearsScore, support: [profile.experienceEvidence && profile.experienceEvidence !== 'Not stated' ? `${profile.yearsOfExperience} years recorded (${profile.experienceEvidence})` : '', workRelevance !== null ? 'Relevant work context identified' : ''].filter(Boolean), gaps: !profile.yearsOfExperience ? ['Confirm experience duration and distinguish internships, employment and projects.'] : job.minimumYearsExperience && profile.yearsOfExperience < job.minimumYearsExperience ? [`Posting states ${job.minimumYearsExperience} years; profile records ${profile.yearsOfExperience}.`] : [], explanation: yearsScore === null ? 'Not rated: neither a stated minimum nor relevant work-history evidence is available.' : 'Uses stated experience requirements and relevant work context. Tenure alone does not prove scope or quality.' },
     { id: 'achievements', rawScore: achievement.score, support: achievement.evidence, gaps: achievement.gaps, explanation: achievement.score === null ? 'Not rated: no substantial work or project evidence was found.' : 'Looks for concrete actions, ownership and measurable outcomes. Missing metrics are a documentation gap, not proof of poor performance.' },
     { id: 'education', rawScore: education?.score ?? null, support: (profile.educationBackground || []).slice(0, 4), gaps: !profile.educationBackground?.length ? ['Add exact degree, major and institution.'] : [], explanation: education?.feedback || 'Not rated: no explicit education requirement or role-specific academic relationship could be established.' },

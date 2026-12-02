@@ -1,3 +1,11 @@
+## 1.3.3 — CV upload and profile-curation reliability hotfix
+
+- Fixed the desktop CV picker: copy the selected files before clearing the input, so the live FileList is not emptied before extraction starts.
+- Added an automated regression test for the file-input reset order.
+- Added visible, accessible upload success and error status feedback; users can see extraction progress, review the parsed draft and continue into profile curation.
+- Corrected OCR setup guidance for the Vercel deployment. Text-readable PDFs, DOCX, ODT, TXT and supported text formats continue to extract without an OCR key; scanned/image CV OCR requires a configured Gemini key.
+- Preserved the existing profile merge rules, evidence distinctions, work-history editor, skills/proficiency records, job preferences, eligibility fields, local source archive and job-fit assessment inputs.
+
 ## 1.3.2 — Job and opportunity interaction performance hotfix
 
 - Cached job assessments by unchanged job record, profile reference and matching-contact count. Deleting, adding or moving one job now recalculates only the record whose inputs changed.

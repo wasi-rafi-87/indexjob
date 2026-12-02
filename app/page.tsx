@@ -27,7 +27,7 @@ import {
   syncJobLifecycle,
   VaultBackupPayload
 } from '@/lib/assessment-engine';
-import { cleanSkillLabels, mergeParsedJobFacts, parseJobFromText } from '@/lib/job-parser';
+import { mergeParsedJobFacts, parseJobFromText } from '@/lib/job-parser';
 import { getImageMimeType, prepareImageForOcr, saveBrowserImage } from '@/lib/browser-image-store';
 import { INDUSTRY_VISUALS } from '@/lib/industry-meta';
 import { mergeCvProfile } from '@/lib/profile-merge';
@@ -118,7 +118,7 @@ function readStoredJobs(): Job[] {
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed)) {
-        return parsed.map((j: Job) => syncJobLifecycle({ ...j, requiredSkills: cleanSkillLabels(j.requiredSkills || []), preferredSkills: cleanSkillLabels(j.preferredSkills || []), applyUrl: normalizeExternalUrl(j.applyUrl), companyUrl: normalizeExternalUrl(j.companyUrl), sourceUrl: normalizeExternalUrl(j.sourceUrl), scheduledData: j.scheduledData ? { ...j.scheduledData, action: j.scheduledData.action || 'Apply' } : undefined }));
+        return parsed.map((j: Job) => syncJobLifecycle({ ...j, applyUrl: normalizeExternalUrl(j.applyUrl), companyUrl: normalizeExternalUrl(j.companyUrl), sourceUrl: normalizeExternalUrl(j.sourceUrl), scheduledData: j.scheduledData ? { ...j.scheduledData, action: j.scheduledData.action || 'Apply' } : undefined }));
       }
     }
   } catch {
@@ -173,8 +173,8 @@ function buildJobFromPartial(partialJob: Partial<Job>, defaultStage: Job['stage'
     salaryRange: partialJob.salaryRange || 'N/A',
     salaryCurrency: partialJob.salaryCurrency,
     salaryPayPeriod: partialJob.salaryPayPeriod,
-    requiredSkills: cleanSkillLabels(partialJob.requiredSkills || []),
-    preferredSkills: cleanSkillLabels(partialJob.preferredSkills || []),
+    requiredSkills: partialJob.requiredSkills || [],
+    preferredSkills: partialJob.preferredSkills || [],
     requiredEducation: partialJob.requiredEducation || [],
     minimumYearsExperience: partialJob.minimumYearsExperience,
     metadataEvidence: partialJob.metadataEvidence,

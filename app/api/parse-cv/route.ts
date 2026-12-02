@@ -55,7 +55,7 @@ function extractOdtText(buffer: Buffer): string {
 
 async function readWithGemini(fileBytes: Buffer, mimeType: string): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) throw new Error('OCR for image-based CVs and scanned PDFs needs GEMINI_API_KEY (or GOOGLE_API_KEY) in the Netlify Functions environment.');
+  if (!apiKey) throw new Error('OCR for image-based CVs and scanned PDFs needs GEMINI_API_KEY (or GOOGLE_API_KEY) in the Vercel project Environment Variables.');
   const ai = new GoogleGenAI({ apiKey });
   const prompt = `Transcribe this CV or resume completely and faithfully, from every page. Return plain text only. Preserve all section headings, subheadings, names, dates, role titles, employers, bullets, metrics, education, skill clusters, tools, certifications, languages and proficiency levels, awards, project details, contact information, and URLs. Keep the original wording and order. Do not summarize, rewrite, infer missing details, or discard unusual headings. Mark only unreadable text as [illegible]. If a line wraps, join it without changing the words. Do not add commentary.`;
   const result = await ai.models.generateContent({

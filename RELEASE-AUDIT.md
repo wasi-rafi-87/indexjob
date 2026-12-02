@@ -1,3 +1,24 @@
+# LetsJob 1.3.3 | CV upload and profile-curation QA
+
+## Release scope
+
+This release fixes the desktop resume picker so selected files are copied before the native file input is reset. The original implementation passed a live FileList to an asynchronous handler after clearing the input, which emptied the selection and caused a silent early return.
+
+The existing profile-curation workflow is retained: CV extraction remains a draft; the user reviews section-level fields, imports selected evidence into the profile editor, confirms work history / skills / preferences / eligibility details, then saves the profile. Existing profile information is merged rather than replaced by blank CV fields.
+
+## Verification to complete for this release
+
+- File-input reset regression test.
+- Existing CV parser, CV section selection, profile merge and assessment tests.
+- TypeScript typecheck and production Next.js build.
+- Live Vercel HTTP and CV extraction endpoint checks.
+
+## Known configuration boundary
+
+Text-readable PDFs and supported text documents use local/server-side extraction without an AI key. Scanned PDFs and image CVs need a valid GEMINI_API_KEY or GOOGLE_API_KEY in the Vercel project environment. No key is included in source or supplied for this release.
+
+---
+
 # LetsJob 1.3.1 | Release audit
 
 ## Baseline provenance and version identification

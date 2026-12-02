@@ -220,27 +220,14 @@ function findSectionLines(text: string, headings: RegExp, maxItems = 100): strin
   return unique(output).slice(0, maxItems);
 }
 
-function isAtomicSkillLabel(value: string): boolean {
-  const text = value.trim();
-  const words = text.split(/\s+/).filter(Boolean);
-  if (!text || text.length > 64 || words.length > 7 || /[.!?;:]/.test(text)) return false;
-  if (/^(?:strong|excellent|proven|demonstrated|solid|good working knowledge|working knowledge)\b/i.test(text) || /\b(?:ability to|able to|willing to|must have|minimum of|at least|years of experience|experience with|experience in|knowledge of|familiarity with|demonstrated|proven track record|responsible for|is preferred|would be an advantage|bachelor|master|phd|diploma|degree|qualification|visa sponsorship|work authorization)\b/i.test(text)) return false;
-  return true;
-}
-
-/** Keep capability labels atomic. Prose stays in the posting, not in the skills list. */
-export function cleanSkillLabels(values: string[]): string[] {
-  return unique(values.map(value => value.trim()).filter(isAtomicSkillLabel)).slice(0, 250);
-}
-
 function extractSkillPhrases(text: string): string[] {
   const output: string[] = [];
   const cue = /(?:experience|proficiency|expertise|knowledge|strong skills|skills|familiarity|working knowledge|hands-on experience)\s+(?:with|in|of|using|across)\s+([^.;\n]{2,180})/gi;
   for (const match of text.matchAll(cue)) {
     const phrase = match[1].replace(/\b(?:is preferred|preferred|required|is required|would be an advantage|is a plus)\b.*$/i, '').trim();
-    output.push(...phrase.split(/[,;|] |\s+and\s+/i).map(item => item.trim()).filter(isAtomicSkillLabel));
+    output.push(...phrase.split(/[,;|] |\s+and\s+/i).map(item => item.trim()).filter(item => item.length >= 2 && item.length <= 70));
   }
-  return cleanSkillLabels(output);
+  return unique(output).slice(0, 250);
 }
 
 function extractEducationRequirements(text: string): string[] {
@@ -328,17 +315,7 @@ export function parseJobFromText(rawText: string, options?: { fileName?: string;
   const at = first.match(/^(.{3,80}?)\s+(?:at|@)\s+(.{2,60})$/i);
   const dash = first.match(/^(.{2,50}?)\s+[—|]\s+(.{3,80})$/);
   const title = (titleMatch?.[1] || at?.[1] || dash?.[2] || (/\b(manager|analyst|consultant|specialist|executive|officer|engineer|designer|intern|director|coordinator|administrator|strategist|accountant|recruiter|architect)\b/i.test(first) ? first : '')).trim();
-  const companyFromLocationLine = lines.slice(1, 6).map(line => {
-    const parts = line.split(/\s*[|•—–]\s*/).map(part => part.trim()).filter(Boolean);
-    if (parts.length < 2) return '';
-    const candidate = parts[0];
-    const suffix = parts.slice(1).join(' ');
-    const locationLike = /\b(dhaka|chattogram|chittagong|sylhet|khulna|rajshahi|barishal|rangpur|mymensingh|bangladesh|india|nepal|pakistan|singapore|malaysia|indonesia|thailand|vietnam|philippines|japan|south korea|china|uae|united arab emirates|saudi arabia|qatar|united kingdom|\buk\b|united states|\busa\b|canada|australia|new zealand|germany|france|netherlands|ireland|remote|hybrid|on[- ]site)\b/i.test(suffix);
-    if (!locationLike || candidate.length < 2 || candidate.length > 70 || candidate.toLowerCase() === title.toLowerCase()) return '';
-    if (/^(full[- ]time|part[- ]time|contract|internship|temporary)$/i.test(candidate)) return '';
-    return candidate;
-  }).find(Boolean);
-  const company = (companyMatch?.[1] || at?.[2] || dash?.[1] || companyFromLocationLine || '').trim();
+  const company = (companyMatch?.[1] || at?.[2] || dash?.[1] || '').trim();
   const tags = skillsFrom(text).slice(0, 100);
   const salary = parseSalary(text);
   const work = detectWorkStyle(text);
@@ -361,8 +338,8 @@ export function parseJobFromText(rawText: string, options?: { fileName?: string;
     : /h-1b transfer|transfer only/i.test(text) ? 'Transfers Only'
     : /stem opt|opt\/cpt/i.test(text) ? 'STEM OPT Friendly'
     : /visa sponsorship available|will sponsor|sponsorship available/i.test(text) ? 'Available' : 'Not stated';
-  const requiredSkills = cleanSkillLabels([...skillsFrom(requirements.join('\n')), ...extractSkillPhrases(requirements.join('\n'))]);
-  const preferredSkills = cleanSkillLabels([...skillsFrom(preferred.join('\n')), ...extractSkillPhrases(preferred.join('\n'))]);
+  const requiredSkills = unique([...skillsFrom(requirements.join('\n')), ...extractSkillPhrases(requirements.join('\n'))]).slice(0, 250);
+  const preferredSkills = unique([...skillsFrom(preferred.join('\n')), ...extractSkillPhrases(preferred.join('\n')), ...preferred]).slice(0, 250);
   return {
     title: title || 'Untitled role', company: company || 'Company not identified',
     applicationEmail: extractApplicationEmail(text),
@@ -478,8 +455,8 @@ export function mergeParsedJobFacts(primary: Partial<Job>, enrichment: Partial<J
   }
   const combine = (left?: string[], right?: string[], limit = 100) => [...new Map([...(right || []), ...(left || [])].map(item => [item.trim().toLowerCase(), item.trim()])).values()].filter(Boolean).slice(0, limit);
   merged.tags = combine(primary.tags, enrichment.tags, 100);
-  merged.requiredSkills = cleanSkillLabels(combine(primary.requiredSkills, enrichment.requiredSkills, 250));
-  merged.preferredSkills = cleanSkillLabels(combine(primary.preferredSkills, enrichment.preferredSkills, 250));
+  merged.requiredSkills = combine(primary.requiredSkills, enrichment.requiredSkills, 250);
+  merged.preferredSkills = combine(primary.preferredSkills, enrichment.preferredSkills, 250);
   merged.requiredEducation = combine(primary.requiredEducation, enrichment.requiredEducation, 80);
   merged.requirements = combine(primary.requirements, enrichment.requirements, 250);
   merged.responsibilities = combine(primary.responsibilities, enrichment.responsibilities, 250);

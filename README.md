@@ -1,6 +1,12 @@
-# LetsJob 1.3.2
+# LetsJob 1.3.3
 
 A Next.js career workspace for CV and job-post intake, evidence-led job matching, opportunity tracking, LinkedIn connections and application planning.
+
+## What changed in 1.3.3
+
+- Fixed desktop CV uploads by snapshotting the selected files before resetting the file input.
+- Added an automated regression test and visible, accessible upload result messages.
+- Updated scanned-CV OCR setup instructions for Vercel. Text-readable document extraction does not require an AI key.
 
 ## What changed in 1.3.2
 

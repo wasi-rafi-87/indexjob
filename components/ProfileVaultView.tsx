@@ -10,6 +10,7 @@ import {
 } from '@/lib/types';
 import { CvParseAudit } from '@/lib/cv-parser';
 import { CV_UPLOAD_MAX_BYTES } from '@/lib/upload-limits';
+import { takeFileInputFiles } from '@/lib/file-input';
 import { validateVaultBackup, VaultBackupPayload, DEFAULT_USER_PROFILE } from '@/lib/assessment-engine';
 import { mergeCvProfile } from '@/lib/profile-merge';
 import { selectCvProfileSections } from '@/lib/cv-import-groups';
@@ -52,6 +53,7 @@ export default function ProfileVaultView({
   const [confirmReset, setConfirmReset] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [cvBusy, setCvBusy] = useState(false);
+  const [cvStatus, setCvStatus] = useState<string | null>(null);
   const [cvDrag, setCvDrag] = useState(false);
   const [cvPreview, setCvPreview] = useState<{ profile: Partial<UserProfileAssessment>; audit: CvParseAudit } | null>(null);
   const [selectedCvSections, setSelectedCvSections] = useState({ identity: true, education: true, skills: true, work: true, projects: true, achievements: true, certifications: true, languages: true, summary: true, awards: true, publications: true, volunteering: true, training: true, interests: true, additional: true, sourceText: true });
@@ -82,6 +84,7 @@ export default function ProfileVaultView({
     const files = Array.from(incoming || []);
     if (!files.length) return;
     setImportError(null);
+    setCvStatus(null);
     const supported = files.filter(file => /\.(pdf|docx|odt|txt|md|rtf|html?|jpe?g|png|webp)$/i.test(file.name) && file.size > 0 && file.size <= CV_UPLOAD_MAX_BYTES);
     const invalidMessages = files.filter(file => !supported.includes(file)).map(file => {
       if (!file.size) return `${file.name}: file is empty.`;
@@ -165,6 +168,9 @@ export default function ProfileVaultView({
         return;
       }
       setCvPreview({ profile: mergedProfile, audit });
+      setCvStatus(successful.length
+        ? `${successful.length} of ${supported.length} CV file(s) extracted. Review the draft below before importing.`
+        : 'The original file was saved, but readable text could not be extracted. Check the message above; scanned or image CVs need the OCR key in Vercel.');
       setSelectedCvSections({ identity: true, education: true, skills: true, work: true, projects: true, achievements: true, certifications: true, languages: true, summary: true, awards: true, publications: true, volunteering: true, training: true, interests: true, additional: true, sourceText: true });
     } catch (error) {
       setImportError(error instanceof Error ? error.message : 'CV import failed.');
@@ -209,6 +215,7 @@ export default function ProfileVaultView({
     const selected = selectCvProfileSections(cvPreview.profile, selectedCvSections);
     if (!Object.keys(selected).length) { setImportError('Select at least one section to import.'); return; }
     onImportCvProfile(selected);
+    setCvStatus('Imported into the profile editor. Review the fields there and choose Save Profile to keep your curated version.');
     setCvPreview(null);
     setImportError(null);
   };
@@ -344,17 +351,23 @@ export default function ProfileVaultView({
       </div>
 
       {importError && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
+        <div role="alert" aria-live="assertive" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
           <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
           <span>{importError}</span>
+        </div>
+      )}
+      {cvStatus && (
+        <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          <span>{cvStatus}</span>
         </div>
       )}
 
       <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4" aria-label="Profile photograph"><StoredImage src={profile.profilePhotoUrl} alt="Your profile photograph" className="h-16 w-16 rounded-full border border-slate-200 object-cover" fallback={<div className="grid h-16 w-16 place-items-center rounded-full bg-slate-100 text-lg font-semibold text-slate-500">{profile.fullName?.slice(0,1)||'?'}</div>}/><div className="min-w-0 flex-1"><p className="text-xs font-semibold">Profile image</p><p className="mt-1 text-[10px] text-[var(--muted-foreground)]">Optional PNG, JPG, WEBP or GIF. Stored in this browser and used for your workspace identity.</p></div><input ref={photoInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void handleProfilePhoto(file)}}/><button type="button" onClick={()=>photoInputRef.current?.click()} className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-[10px] font-semibold">{profile.profilePhotoUrl?'Replace image':'Add image'}</button>{profile.profilePhotoUrl&&<button type="button" onClick={()=>onImportCvProfile({profilePhotoUrl:''})} className="text-[10px] text-rose-600">Remove</button>}</section>
 
       <div onDragOver={e=>{e.preventDefault();e.stopPropagation();setCvDrag(true)}} onDragLeave={e=>{e.stopPropagation();setCvDrag(false)}} onDrop={e=>{e.preventDefault();e.stopPropagation();setCvDrag(false);void handleCvFiles(e.dataTransfer.files)}} className={`rounded-2xl border border-dashed p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cvDrag?'border-blue-500 bg-blue-50/60':'border-[var(--border)] bg-[var(--card)]'}`}>
-        <input ref={cvInputRef} type="file" multiple accept=".pdf,.docx,.odt,.txt,.md,.rtf,.html,.htm,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text,text/plain,text/markdown,text/rtf,text/html,image/jpeg,image/png,image/webp" className="hidden" onChange={e=>{const files=e.target.files;e.target.value='';void handleCvFiles(files||undefined)}}/>
-        <div><p className="font-semibold text-sm">Drop one or more CVs to build your profile</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">PDF, DOCX, ODT, TXT, MD, RTF, HTML, JPG, PNG or WEBP · maximum 4 MB each. Every extracted section is shown for review; no skill is treated as expert-level. Image CVs and scanned PDFs require GEMINI_API_KEY or GOOGLE_API_KEY in Netlify for OCR. Text-readable PDFs and documents do not require an AI key.</p></div>
+        <input ref={cvInputRef} type="file" multiple accept=".pdf,.docx,.odt,.txt,.md,.rtf,.html,.htm,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text,text/plain,text/markdown,text/rtf,text/html,image/jpeg,image/png,image/webp" className="hidden" onChange={e=>{const files=takeFileInputFiles(e.currentTarget);void handleCvFiles(files)}}/>
+        <div><p className="font-semibold text-sm">Drop one or more CVs to build your profile</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">PDF, DOCX, ODT, TXT, MD, RTF, HTML, JPG, PNG or WEBP · maximum 4 MB each. Every extracted section is shown for review; no skill is treated as expert-level. Image CVs and scanned PDFs require GEMINI_API_KEY or GOOGLE_API_KEY in this Vercel project's Environment Variables for OCR. Text-readable PDFs and documents do not require an AI key.</p></div>
         <button type="button" disabled={cvBusy} onClick={()=>cvInputRef.current?.click()} className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-50">{cvBusy?'Reading CV…':'Choose CV'}</button>
       </div>
 
