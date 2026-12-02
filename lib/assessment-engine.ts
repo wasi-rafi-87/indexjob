@@ -1526,12 +1526,12 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   else if (eligibility.status === 'No explicit restriction found') workEligibilityRaw = null;
   const workStyleClarification = clarificationFor(profile, job.id, jobClarificationKey('Work preference', 'work-style'));
   const acceptedStyles = profile.preferredWorkStyles || [];
-  const workStyleRaw = job.workStyle !== 'Not stated' && acceptedStyles.length
-    ? acceptedStyles.includes(job.workStyle) ? 96 : 18
-    : job.workStyle !== 'Not stated' && profile.preferredWorkType !== 'Not specified'
-      ? profile.preferredWorkType === 'Remote Only' ? (job.workStyle === 'Remote' ? 96 : job.workStyle === 'Hybrid' ? 40 : 12)
-        : profile.preferredWorkType === 'Hybrid Flexible' ? (job.workStyle === 'Hybrid' ? 96 : job.workStyle === 'Remote' ? 88 : 65)
-          : job.workStyle === 'On-site' ? 96 : job.workStyle === 'Hybrid' ? 88 : 78
+  const workStyleRaw = job.workStyle !== 'Not stated' && profile.preferredWorkType !== 'Not specified'
+    ? profile.preferredWorkType === 'Remote Only' ? (job.workStyle === 'Remote' ? 96 : job.workStyle === 'Hybrid' ? 40 : 12)
+      : profile.preferredWorkType === 'Hybrid Flexible' ? (job.workStyle === 'Hybrid' ? 96 : job.workStyle === 'Remote' ? 88 : 65)
+        : job.workStyle === 'On-site' ? 96 : job.workStyle === 'Hybrid' ? 88 : 78
+    : job.workStyle !== 'Not stated' && acceptedStyles.length
+      ? acceptedStyles.includes(job.workStyle) ? 96 : 18
       : workStyleClarification === 'Yes' ? 85 : workStyleClarification === 'No' ? 15 : null;
   const workEligibilityScore = workEligibilityRaw !== null && workStyleRaw !== null
     ? Math.min(workEligibilityRaw, workStyleRaw)
