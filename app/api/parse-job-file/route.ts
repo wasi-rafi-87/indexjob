@@ -39,14 +39,13 @@ function extractOdtText(buffer: Buffer): string {
     const xml = method === 0 ? compressed : method === 8 ? inflateRawSync(compressed, { maxOutputLength: 30 * 1024 * 1024 }) : null;
     if (!xml) throw new Error('This ODT compression method is not supported.');
     return xml.toString('utf8')
-      .replace(/<\\/(?:text:p|text:h)>/gi, '\\n')
-      .replace(/<text:line-break\\s*\\/?\\s*>/gi, '\\n')
-      .replace(/<text:tab\\s*\\/?\\s*>/gi, '\\t')
+      .replace(/<\/(?:text:p|text:h)>/gi, '\n')
+      .replace(/<text:line-break\s*\/?\s*>/gi, '\n')
+      .replace(/<text:tab\s*\/?\s*>/gi, '\t')
       .replace(/<[^>]+>/g, ' ')
       .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-      .replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim();
-  }
+      .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();  }
   throw new Error('The ODT file does not contain readable document text.');
 }
 
@@ -72,13 +71,13 @@ async function readScannedPdf(buffer: Buffer): Promise<string> {
 function extractRtfText(rtf: string): string {
   return rtf
     .replace(/\\'([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/\\u(-?\\d+)\\??/g, (_, code) => String.fromCharCode((Number(code) + 65536) % 65536))
-    .replace(/\\(par|line|tab)\\b/gi, (_, token) => token.toLowerCase() === 'tab' ? '\\t' : '\\n')
-    .replace(/\\[a-zA-Z]+-?\\d* ?/g, ' ')
+    .replace(/\\u(-?\d+)\??/g, (_, code) => String.fromCharCode((Number(code) + 65536) % 65536))
+    .replace(/\\(par|line|tab)\b/gi, (_, token) => token.toLowerCase() === 'tab' ? '\t' : '\n')
+    .replace(/\\[a-zA-Z]+-?\d* ?/g, ' ')
     .replace(/\\[^a-zA-Z]/g, ' ')
     .replace(/[{}]/g, ' ')
-    .replace(/[ \\t]+/g, ' ')
-    .replace(/\\n{3,}/g, '\\n\\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
