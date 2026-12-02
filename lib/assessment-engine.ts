@@ -1216,7 +1216,7 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
     return containsEvidencePhrase(text, selection);
   };
   if (profile.preferredCompanyStages?.length) {
-    if (!explicitStage) gaps.push('The employer stage or company scale is not explicit in the posting.');
+    if (!explicitStage) gaps.push('Company stage or employer scale is not explicit in the posting.');
     else {
       const matched = profile.preferredCompanyStages.some(companyStageMatches);
       scores.push(matched ? 95 : 20);
