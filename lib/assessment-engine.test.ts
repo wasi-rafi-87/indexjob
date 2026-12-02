@@ -362,6 +362,42 @@ test('career alignment considers explicit work-life preferences and leaves unsta
   assert.ok(factor?.gaps.some(item => /Travel expectations/i.test(item)));
 });
 
+test('company-stage and team preference synonyms are compared without relying on literal option wording', () => {
+  const result = assessJob({
+    ...role,
+    title: 'Research Associate',
+    location: 'Dhaka, Bangladesh',
+    workStyle: 'Hybrid',
+    description: 'A nonprofit development organisation with a research-driven cross-functional team in Dhaka. Full-time research role.'
+  }, {
+    ...calibratedProfile,
+    targetRole: '',
+    minSalaryExpectation: 0,
+    preferredCompanyStages: ['NGO / development organisation'],
+    preferredTeamEnvironments: ['Research-led team'],
+    preferredEmploymentTypes: ['Full-time'],
+    preferredWorkStyles: ['Hybrid']
+  });
+  const factor = result.factorAssessment?.factors.find(item => item.id === 'careerAlignment');
+  assert.ok(factor?.supportingEvidence.some(item => /Company-stage preference: supported/i.test(item)));
+  assert.ok(factor?.supportingEvidence.some(item => /Team environment: explicit posting language aligns/i.test(item)));
+});
+
+test('non-open relocation is reflected for a clearly foreign on-site location, not assumed for remote work', () => {
+  const profile: UserProfileAssessment = {
+    ...calibratedProfile,
+    targetRole: '',
+    minSalaryExpectation: 0,
+    profileLocation: 'Dhaka, Bangladesh',
+    relocationPreference: 'Not open'
+  };
+  const onSite = assessJob({ ...role, location: 'London, United Kingdom', workStyle: 'On-site' }, profile);
+  const remote = assessJob({ ...role, location: 'London, United Kingdom', workStyle: 'Remote' }, profile);
+  const score = (result: ReturnType<typeof assessJob>) => result.factorAssessment?.factors.find(item => item.id === 'careerAlignment')?.rating ?? null;
+  assert.ok((score(onSite) || 0) < (score(remote) || 0));
+  assert.ok(onSite.factorAssessment?.factors.find(item => item.id === 'careerAlignment')?.supportingEvidence.some(item => /Relocation: the posting is in/i.test(item)));
+});
+
 test('nationality and residence alone do not mark a candidate eligible for work', () => {
   const overseasRole = { ...role, location: 'Toronto, Canada', workStyle: 'On-site' as const, visaSponsorship: 'Not Sponsored' as const };
   const candidate = { ...calibratedProfile, nationality: 'Bangladeshi', profileLocation: 'Dhaka, Bangladesh', workAuthorizationCountries: [] };
