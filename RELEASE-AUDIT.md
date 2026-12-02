@@ -6,12 +6,15 @@ This release fixes the desktop resume picker so selected files are copied before
 
 The existing profile-curation workflow is retained: CV extraction remains a draft; the user reviews section-level fields, imports selected evidence into the profile editor, confirms work history / skills / preferences / eligibility details, then saves the profile. Existing profile information is merged rather than replaced by blank CV fields.
 
-## Verification to complete for this release
+## Verification completed for this release
 
-- File-input reset regression test.
-- Existing CV parser, CV section selection, profile merge and assessment tests.
-- TypeScript typecheck and production Next.js build.
-- Live Vercel HTTP and CV extraction endpoint checks.
+- 133/133 automated logic tests passed, including the new regression test that proves selected files are copied before the live file input is cleared.
+- 72 TypeScript/TSX files passed source syntax checks with 0 syntax errors.
+- TypeScript typecheck passed.
+- Next.js 15.5.29 production build passed and generated 13/13 static pages.
+- A sample text CV returned HTTP 200 from the live `/api/parse-cv` endpoint with a structured profile and extraction audit.
+- The production home page returned HTTP 200; the Vercel production deployment reached READY.
+- The source repository contains version 1.3.3. The live profile editor and job-matching logic retain the existing section-level review, merge safeguards, structured skills evidence and job assessment inputs.
 
 ## Known configuration boundary
 
