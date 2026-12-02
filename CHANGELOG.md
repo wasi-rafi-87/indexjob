@@ -1,3 +1,12 @@
+## 1.4.0 — Horizontal job pipeline, document intake and holistic fit
+
+- Replaced the four narrow vertical job columns with four full-width status lanes. Jobs inside Shortlist, Applied, Interview and Offer now sit side-by-side in horizontally scrollable, keyboard-focusable rails.
+- Added dropped-document extraction for PDF, DOCX, ODT, TXT, Markdown, RTF and HTML. Scanned PDFs use Gemini OCR only when a valid key is configured; otherwise import fails clearly rather than creating an unreadable job.
+- Hardened URL drops: a failed fetch no longer silently inserts an empty placeholder job. Pasted job content remains available as a fallback.
+- Expanded skill, responsibility, achievement and industry assessment to include volunteering, training, awards, publications and additional CV sections as lower-weight transferable evidence. These records do not increase paid-work experience years and still trigger job-specific confirmation when professional evidence is missing.
+- Expanded Career & Compensation Alignment to compare explicit profile preferences for role family, employment type, work arrangement, location, company stage, team environment, travel, management scope, work pace and shifts. Posting details that are not stated remain unknown rather than being treated as a conflict.
+- Added regression tests for transferable experience handling and explicit work-life preference alignment. The ten-factor explainable score, eligibility safeguards, provenance labels and evidence-confidence calibration remain in place.
+
 ## 1.3.3 — CV upload and profile-curation reliability hotfix
 
 - Fixed the desktop CV picker: copy the selected files before clearing the input, so the live FileList is not emptied before extraction starts.
