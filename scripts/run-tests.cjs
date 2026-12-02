@@ -46,7 +46,18 @@ for (const entry of fs.readdirSync(lib, { withFileTypes: true })) {
 }
 
 if (process.exitCode) process.exit(process.exitCode);
-const testFiles = fs.readdirSync(lib).filter((name) => name.endsWith('.test.ts')).sort().map((name) => path.join(out, name.replace(/\.ts$/, '.js')));
-const run = spawnSync(process.execPath, ['--test', ...testFiles], { stdio: 'inherit' });
+const onlyFile = process.env.LETSJOB_TEST_FILE;
+const namePattern = process.env.LETSJOB_TEST_NAME_PATTERN;
+const testFiles = fs.readdirSync(lib)
+  .filter((name) => name.endsWith('.test.ts'))
+  .filter((name) => !onlyFile || name === onlyFile)
+  .sort()
+  .map((name) => path.join(out, name.replace(/\.ts$/, '.js')));
+if (!testFiles.length) {
+  console.error(`No test file matched LETSJOB_TEST_FILE="${onlyFile || ''}".`);
+  process.exit(2);
+}
+const testArgs = ['--test', ...(namePattern ? ['--test-name-pattern', namePattern] : []), ...testFiles];
+const run = spawnSync(process.execPath, testArgs, { stdio: 'inherit' });
 fs.rmSync(out, { recursive: true, force: true });
 process.exit(run.status ?? 1);
