@@ -260,6 +260,18 @@ test('opportunity text parser retains explicitly labelled application and offici
   assert.equal(parsed.applicationUrl, 'https://apply.example.org/start');
 });
 
+
+test('a labelled apply URL is kept separate from benefits in pasted opportunity text', () => {
+  const parsed = parseOpportunityFromText(`Graduate Business Analyst Internship
+Northstar Advisory
+Location: Dhaka, Bangladesh
+Benefits: Monthly stipend BDT 25000 and mentorship.
+Apply: https://example.com/apply`);
+  assert.equal(parsed.applicationUrl, 'https://example.com/apply');
+  assert.ok(parsed.benefits?.some(item => /monthly stipend/i.test(item)));
+  assert.equal(parsed.benefits?.some(item => /^apply:/i.test(item)), false);
+});
+
 test('opportunity URL extraction never treats mailto or javascript links as web destinations', () => {
   const parsed = parseOpportunityFromHtml(`<html><head><link rel=\"canonical\" href=\"https://example.org/program\"></head><body><a href=\"javascript:alert(1)\">Apply now</a></body></html>`);
   assert.equal(parsed.sourceUrl, 'https://example.org/program');

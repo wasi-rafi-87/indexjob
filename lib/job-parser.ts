@@ -328,7 +328,17 @@ export function parseJobFromText(rawText: string, options?: { fileName?: string;
   const at = first.match(/^(.{3,80}?)\s+(?:at|@)\s+(.{2,60})$/i);
   const dash = first.match(/^(.{2,50}?)\s+[—|]\s+(.{3,80})$/);
   const title = (titleMatch?.[1] || at?.[1] || dash?.[2] || (/\b(manager|analyst|consultant|specialist|executive|officer|engineer|designer|intern|director|coordinator|administrator|strategist|accountant|recruiter|architect)\b/i.test(first) ? first : '')).trim();
-  const company = (companyMatch?.[1] || at?.[2] || dash?.[1] || '').trim();
+  const companyFromLocationLine = lines.slice(1, 6).map(line => {
+    const parts = line.split(/\s*[|•—–]\s*/).map(part => part.trim()).filter(Boolean);
+    if (parts.length < 2) return '';
+    const candidate = parts[0];
+    const suffix = parts.slice(1).join(' ');
+    const locationLike = /\b(dhaka|chattogram|chittagong|sylhet|khulna|rajshahi|barishal|rangpur|mymensingh|bangladesh|india|nepal|pakistan|singapore|malaysia|indonesia|thailand|vietnam|philippines|japan|south korea|china|uae|united arab emirates|saudi arabia|qatar|united kingdom|\buk\b|united states|\busa\b|canada|australia|new zealand|germany|france|netherlands|ireland|remote|hybrid|on[- ]site)\b/i.test(suffix);
+    if (!locationLike || candidate.length < 2 || candidate.length > 70 || candidate.toLowerCase() === title.toLowerCase()) return '';
+    if (/^(full[- ]time|part[- ]time|contract|internship|temporary)$/i.test(candidate)) return '';
+    return candidate;
+  }).find(Boolean);
+  const company = (companyMatch?.[1] || at?.[2] || dash?.[1] || companyFromLocationLine || '').trim();
   const tags = skillsFrom(text).slice(0, 100);
   const salary = parseSalary(text);
   const work = detectWorkStyle(text);

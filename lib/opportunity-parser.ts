@@ -17,7 +17,7 @@ function unique(items: string[]): string[] {
 function linesInSection(text: string, headings: string[]): string[] {
   const lines = text.split(/\r?\n/).map(clean).filter(Boolean);
   const headingPattern = new RegExp(`^(?:${headings.join('|')})\\s*(?:[:：-]\\s*(.*))?$`, 'i');
-  const stopPattern = /^(?:eligibility|who can apply|requirements?|how to apply|application process|application requirements|benefits|award|funding|deadline|what you get|selection criteria|application checklist|provider|offered by|duration|country|location|delivery mode|program length|programme length)\b/i;
+  const stopPattern = /^(?:eligibility|who can apply|requirements?|how to apply|apply(?: now| here)?|application process|application requirements|benefits|award|funding|deadline|what you get|selection criteria|application checklist|provider|offered by|duration|country|location|delivery mode|program length|programme length)\b/i;
   const out: string[] = [];
   let collecting = false;
   for (const line of lines) {

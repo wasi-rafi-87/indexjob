@@ -20,6 +20,22 @@ test('job parser extracts explicit job facts without fabricating an apply URL', 
   assert.equal(parsed.industryEvidence, 'Inferred');
 });
 
+
+test('job parser identifies an employer on a company-and-location metadata line', () => {
+  const parsed = parseJobFromText(`Business Analyst
+Northstar Advisory | Dhaka, Bangladesh
+Full-time, Hybrid
+Responsibilities:
+- Analyze business processes and prepare reports.
+Requirements:
+- Excel
+- Power BI`);
+  assert.equal(parsed.title, 'Business Analyst');
+  assert.equal(parsed.company, 'Northstar Advisory');
+  assert.equal(parsed.location, 'Not stated');
+  assert.deepEqual(parsed.requiredSkills, ['Excel', 'Power BI']);
+});
+
 test('business, finance and real-estate capabilities are extracted for deeper role matching', () => {
   const parsed = parseJobFromText(`Investment and Real Estate Analyst at Northstar Capital
 Requirements:
