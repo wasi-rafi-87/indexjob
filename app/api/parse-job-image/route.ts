@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     if (file.size > MAX_BYTES) return NextResponse.json({ error: 'The image sent for reading must be 4 MB or smaller. The app normally compresses larger screenshots before upload.' }, { status: 413 });
 
     const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-    if (!key) return NextResponse.json({ error: 'Image reading needs GEMINI_API_KEY (or GOOGLE_API_KEY) configured in the Netlify environment. You can still enter the job details manually.' }, { status: 503 });
+    if (!key) return NextResponse.json({ error: 'Image reading needs GEMINI_API_KEY (or GOOGLE_API_KEY) configured in the Vercel project Environment Variables. You can still enter the job details manually.' }, { status: 503 });
 
     const bytes = Buffer.from(await file.arrayBuffer());
     const ai = new GoogleGenAI({ apiKey: key });
