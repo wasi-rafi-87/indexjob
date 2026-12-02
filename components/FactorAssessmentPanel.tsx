@@ -22,12 +22,33 @@ type Props = {
 
 export default function FactorAssessmentPanel({ assessment, job, profile, onAnswer }: Props) {
   const questions = getJobClarificationQuestions(job, profile);
-  const answered = (profile.jobClarifications || []).filter(item => item.jobId === job.id);
+  const answered = (profile.jobClarifications || []).filter(item => item.jobId === job.id && item.category !== 'Other');
+  const renderQuestion = (question: (typeof questions)[number]) => <div key={question.key} className="rounded-xl border border-indigo-100 bg-white p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5"><span className="text-[8px] font-mono uppercase tracking-wide text-indigo-600">{question.category}</span>{question.required && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[8px] text-slate-600">Required in posting</span>}</div>
+        <p className="mt-1 text-[11px] font-semibold text-slate-900">{question.label}</p>
+        <p className="mt-1 text-[10px] leading-4 text-slate-600">{question.prompt}</p>
+      </div>
+    </div>
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {(['Yes', 'No', 'Not sure'] as JobClarificationAnswer[]).map(answer => <button key={answer} type="button" onClick={() => onAnswer(job.id, question.key, question.category, question.label, answer)} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[9px] font-semibold text-slate-700 hover:border-indigo-400 hover:bg-indigo-50">
+        {question.category === 'Skill' ? (answer === 'Yes' ? 'I can do this' : answer === 'No' ? 'Not currently' : 'Not sure') : answer}
+      </button>)}
+    </div>
+  </div>;
   return <div className="space-y-4">
-    {(questions.length > 0 || answered.length > 0) && <section className="rounded-2xl border border-indigo-200 bg-indigo-50/55 p-4 space-y-3" aria-label="Job-specific missing information">
-      <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-mono text-[9px] uppercase tracking-[.15em] text-indigo-700">Your input needed</p><h3 className="mt-1 text-sm font-semibold text-slate-900">Confirm the missing facts for this job</h3><p className="mt-1 max-w-xl text-[10px] leading-4 text-slate-600">These details are not in your current profile. Answer each one to refine this job only. Your answers are marked as self-reported until supporting evidence is added.</p></div><span className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-[9px] font-semibold text-indigo-800">{questions.length} unanswered</span></div>
-      {questions.map(question=><div key={question.key} className="rounded-xl border border-indigo-100 bg-white p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><div className="flex flex-wrap items-center gap-1.5"><span className="text-[8px] font-mono uppercase tracking-wide text-indigo-600">{question.category}</span>{question.required&&<span className="rounded bg-rose-50 px-1.5 py-0.5 text-[8px] text-rose-700">Required</span>}</div><p className="mt-1 text-[11px] font-semibold text-slate-900">{question.label}</p><p className="mt-1 text-[10px] leading-4 text-slate-600">{question.prompt}</p></div></div><div className="mt-2 flex flex-wrap gap-1.5">{(['Yes','No','Not sure'] as JobClarificationAnswer[]).map(answer=><button key={answer} type="button" onClick={()=>onAnswer(job.id,question.key,question.category,question.label,answer)} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[9px] font-semibold text-slate-700 hover:border-indigo-400 hover:bg-indigo-50">{answer==='Yes'?(question.category==='Skill'?'I can do this':'Yes, applies to me'):answer==='No'?(question.category==='Skill'?'Not currently':'No, does not apply'):'Not sure'}</button>)}</div></div>)}
-      {answered.length>0&&<details className="rounded-lg border border-indigo-100 bg-white p-3"><summary className="cursor-pointer text-[10px] font-semibold text-slate-700">Review previous answers ({answered.length})</summary><div className="mt-2 space-y-1.5">{answered.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-1.5"><span className="text-[10px] text-slate-700">{item.label}</span><div className="flex items-center gap-2"><span className="text-[9px] font-semibold text-indigo-700">{item.answer}</span>{(['Yes','No','Not sure'] as JobClarificationAnswer[]).map(answer=><button key={answer} type="button" onClick={()=>onAnswer(job.id,item.key,item.category,item.label,answer)} className="text-[8px] text-slate-500 underline">{answer}</button>)}</div></div>)}</div></details>}
+    {(questions.length > 0 || answered.length > 0) && <section className="rounded-2xl border border-indigo-200 bg-indigo-50/55 p-4 space-y-3" aria-label="Optional job match refinements">
+      {questions.length > 0 && <details>
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
+          <span><span className="block font-mono text-[9px] uppercase tracking-[.15em] text-indigo-700">Optional refinement</span><span className="mt-1 block text-sm font-semibold text-slate-900">Improve this match with a few quick answers</span><span className="mt-1 block max-w-xl text-[10px] leading-4 text-slate-600">Your assessment is already calculated. These questions only refine details missing from your profile. Unanswered items stay unverified, not automatically marked as failures.</span></span>
+          <span className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-[9px] font-semibold text-indigo-800">{questions.length} optional</span>
+        </summary>
+        <div className="mt-3 space-y-2">{questions.slice(0, 6).map(renderQuestion)}
+          {questions.length > 6 && <details className="rounded-xl border border-indigo-100 bg-white p-3"><summary className="cursor-pointer text-[10px] font-semibold text-indigo-800">Show {questions.length - 6} more refinements</summary><div className="mt-3 space-y-2">{questions.slice(6).map(renderQuestion)}</div></details>}
+        </div>
+      </details>}
+      {answered.length > 0 && <details className="rounded-lg border border-indigo-100 bg-white p-3"><summary className="cursor-pointer text-[10px] font-semibold text-slate-700">Review previous answers ({answered.length})</summary><div className="mt-2 space-y-1.5">{answered.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-1.5"><span className="text-[10px] text-slate-700">{item.label}</span><div className="flex items-center gap-2"><span className="text-[9px] font-semibold text-indigo-700">{item.answer}</span>{(['Yes', 'No', 'Not sure'] as JobClarificationAnswer[]).map(answer => <button key={answer} type="button" onClick={() => onAnswer(job.id, item.key, item.category, item.label, answer)} className="text-[8px] text-slate-500 underline">{answer}</button>)}</div></div>)}</div></details>}
     </section>}
     <div className="rounded-2xl border border-[#dce2ec] bg-[#0b0f17] p-4 text-white">
       <div className="flex flex-wrap items-start justify-between gap-3">

@@ -49,6 +49,25 @@ test('skill fit grades self-reported and contextual evidence differently instead
   assert.equal(result.evidenceDetails?.[0].score, 60);
 });
 
+
+test('partial required-skill evidence yields an immediate provisional score without forcing every answer', () => {
+  const job: Job = {
+    ...role,
+    id: 'provisional-skill-fit',
+    requiredSkills: ['Excel', 'Japanese', 'Mandarin'],
+    preferredSkills: ['Tableau'],
+    tags: ['Excel', 'Japanese', 'Mandarin', 'Tableau']
+  };
+  const candidate: UserProfileAssessment = { ...DEFAULT_USER_PROFILE, fullName: 'Candidate', primarySkills: ['Excel'] };
+  const result = calculateSkillFit(job, candidate);
+  assert.equal(result.notScored, undefined);
+  assert.ok(result.score >= 45 && result.score <= 65, 'Unknown requirements should use a neutral prior, not a pass or an automatic fail.');
+  assert.ok((result.evidenceCoverage || 0) < 100);
+  assert.match(result.verdict, /unverified or unsupported signals/i);
+  assert.ok(result.evidenceDetails?.some(item => item.signal === 'Japanese' && item.score === null && item.match === 'No evidence'));
+  assert.ok(result.riskFactors.some(item => /not yet evidenced/i.test(item)));
+});
+
 test('compatibility only compares stated, comparable facts and respects currency', () => {
   const aligned = calculateCompatibility(role, calibratedProfile);
   assert.ok(aligned.score >= 75 && aligned.score < 90);
@@ -290,6 +309,28 @@ test('custom profile fields can provide contextual evidence without pretending t
   assert.equal(sqlEvidence?.match, 'Direct');
 });
 
+
+test('legacy free-form Other answers cannot create a responsibility score', () => {
+  const job: Job = {
+    ...role,
+    id: 'legacy-other-answer',
+    requiredSkills: [], preferredSkills: [], tags: [], responsibilities: [], requirements: ['Willing to work flexibly across multiple time zones.'],
+    minimumYearsExperience: undefined,
+    salaryRange: 'N/A',
+    workStyle: 'Not stated',
+    experienceLevel: 'Not stated'
+  };
+  const legacyProfile: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE,
+    jobClarifications: [{
+      id: 'legacy-answer', jobId: job.id, key: 'other:willing-to-work-flexibly', category: 'Other',
+      label: 'Willing to work flexibly across multiple time zones.', answer: 'Yes', updatedAt: '2026-12-02T00:00:00.000Z'
+    }]
+  };
+  const result = assessJob(job, legacyProfile);
+  assert.equal(result.factorAssessment?.factors.find(item => item.id === 'responsibilities')?.rating, null);
+});
+
 test('nationality and residence alone do not mark a candidate eligible for work', () => {
   const overseasRole = { ...role, location: 'Toronto, Canada', workStyle: 'On-site' as const, visaSponsorship: 'Not Sponsored' as const };
   const candidate = { ...calibratedProfile, nationality: 'Bangladeshi', profileLocation: 'Dhaka, Bangladesh', workAuthorizationCountries: [] };
@@ -312,7 +353,8 @@ test('missing job requirements create per-job yes/no/not-sure questions and neve
   const questions = getJobClarificationQuestions(clarificationRole, listedOnly);
   assert.ok(questions.some(question => question.label === 'Power BI' && question.required));
   assert.ok(questions.some(question => question.label === 'Salesforce' && question.required));
-  assert.ok(questions.some(question => question.category === 'Other' && /9pm/i.test(question.label)));
+  assert.ok(!questions.some(question => question.category === 'Other'), 'Whole requirement sentences are never converted into generic Yes/No questions.');
+  assert.ok(questions.every(question => question.label.length < 100), 'Clarification labels remain short and answerable.');
 
   const answered: UserProfileAssessment = {
     ...listedOnly,
@@ -324,7 +366,7 @@ test('missing job requirements create per-job yes/no/not-sure questions and neve
   };
   const resolvedQuestions = getJobClarificationQuestions(clarificationRole, answered);
   assert.ok(!resolvedQuestions.some(question => ['Power BI', 'Salesforce', 'English'].includes(question.label)));
-  assert.ok(resolvedQuestions.some(question => question.category === 'Other'), 'Other job-specific requirements remain answerable.');
+  assert.ok(!resolvedQuestions.some(question => question.category === 'Other'), 'Free-form requirements remain in the posting and are not scored through a generic checkbox.');
 
   const skillResult = calculateSkillFit(clarificationRole, answered);
   assert.equal(skillResult.notScored, undefined, 'Every required skill has a job-specific answer.');
