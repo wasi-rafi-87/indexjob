@@ -1,0 +1,31 @@
+name: Import IndexJob 1.3.3 source
+
+on:
+  push:
+    paths:
+      - ".github/workflows/import-1.3.3.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Import verified release archive
+        env:
+          SOURCE_ARCHIVE_URL: https://experiencesthroughwasi.floot.app/_cdn/static/indexjob-source-1.3.3-20261202.tar.xz
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error "$SOURCE_ARCHIVE_URL" -o /tmp/indexjob-1.3.3.tar.xz
+          tar -tJf /tmp/indexjob-1.3.3.tar.xz >/dev/null
+          tar -xJf /tmp/indexjob-1.3.3.tar.xz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import IndexJob v1.3.3 CV upload fix"
+          git push
