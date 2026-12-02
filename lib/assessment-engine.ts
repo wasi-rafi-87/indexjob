@@ -1341,18 +1341,19 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   const explicitIndustry = (profile.industryExperience || []).filter(value => industryTerms.some(term => containsEvidencePhrase(value, term)) || containsEvidencePhrase(value, job.industry));
   const industryCustomEvidence = (profile.customFields || []).filter(field => field.enabled !== false && /industry|sector|domain/i.test(`${field.label} ${field.category || ''}`)).map(field => field.value).join(' ');
   const professionalIndustryText = `${workText} ${projectText} ${(profile.industryExperience || []).join(' ')} ${industryCustomEvidence}`;
-  const industryText = `${professionalIndustryText} ${supplementalExperienceText}`;
-  const industryHits = industryTerms.filter(term => containsEvidencePhrase(industryText, term));
-  const hasProfessionalIndustryEvidence = Boolean(professionalIndustryText.trim());
-  const industryScore = job.industry === 'Unclassified' || !industryText.trim()
+  const professionalIndustryHits = industryTerms.filter(term => containsEvidencePhrase(professionalIndustryText, term));
+  const supplementalIndustryHits = industryTerms.filter(term => containsEvidencePhrase(supplementalExperienceText, term));
+  const industryScore = job.industry === 'Unclassified' || (!professionalIndustryText.trim() && !supplementalExperienceText.trim())
     ? null
     : explicitIndustry.length
       ? 90
-      : industryHits.length
-        ? Math.min(hasProfessionalIndustryEvidence ? 82 : 70, 58 + industryHits.length * 6)
-        : profile.industryExperience?.length
-          ? 35
-          : null;
+      : professionalIndustryHits.length
+        ? Math.min(82, 58 + professionalIndustryHits.length * 6)
+        : supplementalIndustryHits.length
+          ? Math.min(70, 48 + supplementalIndustryHits.length * 5)
+          : profile.industryExperience?.length
+            ? 35
+            : null;
 
   const transferableRows = (skillFit.evidenceDetails || []).filter(item => item.match === 'Transferable');
   const transferableScore = transferableRows.length
@@ -1391,7 +1392,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   const careerInputs = [
     ...(targetScore === null ? [] : [targetScore]),
     ...(salaryScore === null ? [] : [salaryScore]),
-    ...(profile.preferredIndustries?.length ? [preferredIndustryMatch ? 95 : 38] : []),
+    ...(profile.preferredIndustries?.length && job.industry !== 'Unclassified' ? [preferredIndustryMatch ? 95 : 38] : []),
     ...(preferenceAlignment.scores.length ? [Math.round(preferenceAlignment.scores.reduce((sum, score) => sum + score, 0) / preferenceAlignment.scores.length)] : [])
   ];
   const careerScore = excluded.length || preferenceAlignment.excludedIndustryMatch ? 8 : careerInputs.length ? Math.round(careerInputs.reduce((sum, score) => sum + score, 0) / careerInputs.length) : null;
