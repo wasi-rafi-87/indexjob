@@ -1206,9 +1206,9 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   const explicitStage = /\b(startup|start-up|seed[- ]stage|pre[- ]seed|series [a-f]|growth[- ]stage|scale[- ]up|mid[- ]market|medium[- ]sized|enterprise|multinational|global company|public company|public sector|government agency|ngo|nonprofit|non-profit|development organisation|development organization)\b/i.test(text);
   const companyStageMatches = (selection: string) => {
     const value = normalizeSignal(selection);
-    if (value.includes('early-stage startup')) return /\b(pre[- ]seed|seed[- ]stage|early[- ]stage startup|early stage startup|startup|start-up)\b/i.test(text);
-    if (value.includes('growth-stage startup')) return /\b(growth[- ]stage startup|growth stage startup|scale[- ]up|series [bcde]|high[- ]growth startup|venture[- ]backed startup)\b/i.test(text);
-    if (value.includes('established mid-market')) return /\b(mid[- ]market|medium[- ]sized (company|business|organisation|organization)|established mid[- ]size|mid[- ]sized (company|business))\b/i.test(text);
+    if (value.includes('early stage startup')) return /\b(pre[- ]seed|seed[- ]stage|early[- ]stage startup|early stage startup|startup|start-up)\b/i.test(text);
+    if (value.includes('growth stage startup')) return /\b(growth[- ]stage startup|growth stage startup|scale[- ]up|series [bcde]|high[- ]growth startup|venture[- ]backed startup)\b/i.test(text);
+    if (value.includes('established mid market')) return /\b(mid[- ]market|medium[- ]sized (company|business|organisation|organization)|established mid[- ]size|mid[- ]sized (company|business))\b/i.test(text);
     if (value.includes('large enterprise')) return /\b(large enterprise|enterprise|large corporation|large company|large organisation|large organization)\b/i.test(text);
     if (value.includes('multinational')) return /\b(multinational|multi[- ]national|global company|international corporation)\b/i.test(text);
     if (value.includes('public sector')) return /\b(public sector|government agency|government department|state[- ]owned|public administration)\b/i.test(text);
@@ -1227,11 +1227,11 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   const teamEnvironmentMatches = (selection: string) => {
     const value = normalizeSignal(selection);
     if (value.includes('independent ownership')) return /\b(independent ownership|individual ownership|work independently|autonomous ownership|own workstream)\b/i.test(text);
-    if (value.includes('small cross-functional team')) return /\b(small team|lean team|cross[- ]functional team|multidisciplinary team)\b/i.test(text);
+    if (value.includes('small cross functional team')) return /\b(small team|lean team|cross[- ]functional team|multidisciplinary team)\b/i.test(text);
     if (value.includes('structured department')) return /\b(structured department|established department|clear reporting lines|well[- ]defined processes|standardi[sz]ed processes)\b/i.test(text);
-    if (value.includes('client-facing team')) return /\b(client[- ]facing|customer[- ]facing|stakeholder[- ]facing|external clients)\b/i.test(text);
-    if (value.includes('research-led team')) return /\b(research[- ]led|research[- ]driven|research team|research function|evidence[- ]led team)\b/i.test(text);
-    if (value.includes('people-management role')) return /\b(people management|manage a team|direct reports|team lead|supervise staff|line management)\b/i.test(text);
+    if (value.includes('client facing team')) return /\b(client[- ]facing|customer[- ]facing|stakeholder[- ]facing|external clients)\b/i.test(text);
+    if (value.includes('research led team')) return /\b(research[- ]led|research[- ]driven|research team|research function|evidence[- ]led team)\b/i.test(text);
+    if (value.includes('people management role')) return /\b(people management|manage a team|direct reports|team lead|supervise staff|line management)\b/i.test(text);
     return containsEvidencePhrase(text, selection);
   };
   if (profile.preferredTeamEnvironments?.length) {
@@ -1319,6 +1319,9 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
       const score = profile.relocationPreference === 'Not open' ? 12 : profile.relocationPreference === 'Open' ? 92 : 60;
       scores.push(score);
       evidence.push(`Relocation: the posting is in ${postingCountry} and the saved preference is ${profile.relocationPreference.toLowerCase()}.`);
+    } else if (job.workStyle === 'Remote' && currentCountry && postingCountry && currentCountry !== postingCountry) {
+      scores.push(95);
+      evidence.push('Relocation: the role is advertised as remote, so the foreign posting location does not by itself require relocation.');
     } else if (!postingCountry || !currentCountry) gaps.push('Relocation cannot be compared because the posting country or current profile country is not explicit.');
   }
 
