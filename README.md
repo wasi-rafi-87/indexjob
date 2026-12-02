@@ -1,8 +1,14 @@
-# LetsJob 1.3.3
+# LetsJob 1.4.0
 
 A Next.js career workspace for CV and job-post intake, evidence-led job matching, opportunity tracking, LinkedIn connections and application planning.
 
-## What changed in 1.3.3
+## What changed in 1.4.0
+
+- Changed the job pipeline to four full-width horizontal lanes; roles in each stage appear side-by-side and can be scrolled horizontally.
+- Added document-aware job-post import for PDF, DOCX, ODT, TXT, MD, RTF and HTML. Scanned-PDF OCR is attempted only when a Gemini key is configured.
+- Prevented failed URL drops from creating blank job records.
+- Expanded matching to use transferable evidence from volunteering, training, awards, publications and additional CV sections without counting those as employment years.
+- Added explicit work-life preference checks for role family, employment type, location, team/company environment, travel, management scope, work pace and shifts. Unstated job facts stay unscored.
 
 - Fixed desktop CV uploads by snapshotting the selected files before resetting the file input.
 - Added an automated regression test and visible, accessible upload result messages.
@@ -25,20 +31,20 @@ A Next.js career workspace for CV and job-post intake, evidence-led job matching
 
 Extraction is not a guarantee of perfect interpretation. The original source text is retained for review; inferred details remain distinguishable from directly stated facts. OCR and source-site access can fail, so users should inspect extracted facts before relying on a score or applying.
 
-## Netlify deployment
+## Vercel deployment
 
-- Repository base: project root (this directory)
+- Connected Git repository: `wasi-rafi-87/indexjob`
+- Framework: Next.js App Router
 - Build command: `npm run build`
-- Publish directory: `.next`
 - Node.js: `22.16.0`
 - npm: `10.9.2`
-- Next.js: `15.5.29`; Netlify manages its Next.js/OpenNext adapter automatically. Do not add a separately pinned adapter plugin.
+- Next.js: `15.5.29`
 
-The project is a Next.js App Router app with server API routes. Do not upload it as a static Netlify Drop site.
+Deploy through the connected Vercel project. The app uses server API routes and is not a static site.
 
 ## Environment variables
 
-Set `GEMINI_API_KEY` in Netlify's Functions runtime to enable CV image/scanned-PDF OCR, employer-post image extraction and Gemini-powered generation. `GOOGLE_API_KEY` is accepted as an alternative. Text-based CV files and pasted job text do not require an AI key.
+Set `GEMINI_API_KEY` in the Vercel project's Environment Variables to enable CV image/scanned-PDF OCR, employer-post image extraction and Gemini-powered generation. `GOOGLE_API_KEY` is accepted as an alternative. Text-based CV files and pasted job text do not require an AI key.
 
 ## CV file handling
 
