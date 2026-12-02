@@ -503,10 +503,27 @@ function WorkspaceClient() {
         })();
         return;
       }
-      file.text().then((text) => {
-        const parsed = parseJobFromText(text, { fileName: file.name });
-        handleAddJob({ ...parsed, stage: targetStage });
-      }).catch(() => showToast('Could not read the dropped file. Try pasting its text or using the image intake.'));
+      const supportedDocument = /\.(pdf|docx|odt|txt|md|rtf|html?)$/i.test(file.name);
+      if (!supportedDocument) {
+        showToast('Unsupported posting file. Use PDF, DOCX, ODT, TXT, MD, RTF, HTML or a JPG/PNG/WEBP post image.');
+        return;
+      }
+      void (async () => {
+        try {
+          const form = new FormData();
+          form.append('file', file);
+          const response = await fetch('/api/parse-job-file', { method: 'POST', body: form });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || 'Could not read this job-posting file.');
+          if (!data.job || !data.job.title || data.job.title === 'Untitled role') {
+            throw new Error('The file was readable, but a reliable job title could not be identified. Paste the job description or add it through Fetch / Add.');
+          }
+          handleAddJob({ ...data.job, stage: targetStage, fetchMethod: 'parsed_text' });
+          if (data.warning) showToast(data.warning);
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : 'Could not read the dropped job file.');
+        }
+      })();
       return;
     }
 
@@ -543,9 +560,17 @@ function WorkspaceClient() {
           handleAddJob({ ...mergeParsedJobFacts(pastedDetails, fetched), stage: targetStage });
           if (data?.status === 'fallback_needed' && !pastedDetails.title) showToast(data.warning || 'The page could not be fully read. Open the job to complete missing details.');
         })
-        .catch(() => {
-          const fallback = parseJobFromText('', { sourceUrl: externalUrl });
-          handleAddJob({ ...mergeParsedJobFacts(pastedDetails, fallback), stage: targetStage });
+        .catch((error) => {
+          const hasUsablePastedDetails = Boolean(
+            (pastedDetails.title && pastedDetails.title !== 'Untitled role') ||
+            (pastedDetails.description && pastedDetails.description.trim().length >= 100)
+          );
+          if (hasUsablePastedDetails) {
+            handleAddJob({ ...pastedDetails, sourceUrl: externalUrl, stage: targetStage });
+            showToast('The URL could not be fetched, so only the job details included in your pasted content were imported.');
+          } else {
+            showToast(error instanceof Error ? error.message : 'Could not fetch this job URL. Nothing was added. Try Paste JD Text or check the link.');
+          }
         });
       return;
     }
@@ -799,7 +824,7 @@ function WorkspaceClient() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 xl:grid-cols-4">
+              <div className="space-y-5">
                 {STAGES.map((stage) => {
                   const stageJobs = filteredJobs.filter((j) => j.stage === stage.id);
                   const isOver = activeOverStage === stage.id;
@@ -809,23 +834,26 @@ function WorkspaceClient() {
                       key={stage.id}
                       onDragOver={(e) => handleStageDragOver(e, stage.id)}
                       onDrop={(e) => handleStageDrop(e, stage.id)}
-                      className="flex min-w-0 flex-col"
+                      aria-label={`${stage.label} job lane`}
+                      className={`min-w-0 rounded-2xl border border-[#dce2ec] bg-white/45 p-3 transition-colors ${isOver ? 'border-blue-400 bg-blue-50/70 ring-2 ring-blue-500/20' : ''}`}
                     >
-                      <div className="flex items-center justify-between pb-2">
-                        <h2 className="label-mono text-[#5b6475] font-semibold tracking-[0.14em]">
-                          {stage.label}
-                        </h2>
-                        <span className="font-mono text-[10.5px] tabular-nums text-[#5b6475]">
-                          {stageJobs.length}
-                        </span>
+                      <div className="flex items-center justify-between gap-3 pb-2">
+                        <div className="flex items-center gap-2">
+                          <h2 className="label-mono text-[#5b6475] font-semibold tracking-[0.14em]">
+                            {stage.label}
+                          </h2>
+                          <span className="rounded-full border border-[#dce2ec] bg-white px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#5b6475]">
+                            {stageJobs.length}
+                          </span>
+                        </div>
+                        <span className="hidden sm:block text-[10px] text-[#8892a2]">Drag a job here to update its stage</span>
                       </div>
 
-                      <div className="h-px bg-[#dce2ec]" />
-
                       <div
-                        className={`min-h-[300px] flex-1 space-y-3 rounded-xl pt-3 transition-colors duration-150 ${
-                          isOver ? 'bg-blue-50/70 ring-2 ring-blue-500/25 px-1.5' : ''
-                        }`}
+                        role="region"
+                        aria-label={`${stage.label} jobs, horizontally scrollable`}
+                        tabIndex={0}
+                        className="flex min-h-[150px] items-stretch gap-3 overflow-x-auto overscroll-x-contain rounded-xl pt-2 pb-3 scroll-smooth snap-x snap-mandatory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
                       >
                         {stageJobs.length === 0 ? (
                           <button
@@ -834,7 +862,7 @@ function WorkspaceClient() {
                               setNewJobStage(stage.id);
                               setIsNewJobOpen(true);
                             }}
-                            className="w-full rounded-xl border border-dashed border-[#dce2ec] bg-white/40 p-6 text-center text-xs text-[#5b6475] hover:border-blue-400 hover:bg-white/75 hover:text-[#0b0f17] transition-all flex flex-col items-center justify-center min-h-[140px]"
+                            className="flex min-h-[140px] w-[min(340px,84vw)] shrink-0 snap-start flex-col items-center justify-center rounded-xl border border-dashed border-[#dce2ec] bg-white/65 p-6 text-center text-xs text-[#5b6475] transition-all hover:border-blue-400 hover:bg-white hover:text-[#0b0f17]"
                           >
                             <span className="font-mono text-[10px] uppercase tracking-wider">
                               Drop role here or click to add
@@ -846,16 +874,17 @@ function WorkspaceClient() {
                             if (!assessment) return null;
                             const matchingCount = (connectionsByJobId[job.id] || []).length;
                             return (
-                              <JobCard
-                                key={job.id}
-                                job={job}
-                                assessment={assessment}
-                                matchingConnectionsCount={matchingCount}
-                                onSelect={handleSelectJob}
-                                onRemove={handleRemoveJob}
-                                onDragStart={handleDragStart}
-                                onDragEnd={handleDragEnd}
-                              />
+                              <div key={job.id} className="w-[min(390px,86vw)] shrink-0 snap-start">
+                                <JobCard
+                                  job={job}
+                                  assessment={assessment}
+                                  matchingConnectionsCount={matchingCount}
+                                  onSelect={handleSelectJob}
+                                  onRemove={handleRemoveJob}
+                                  onDragStart={handleDragStart}
+                                  onDragEnd={handleDragEnd}
+                                />
+                              </div>
                             );
                           })
                         )}
