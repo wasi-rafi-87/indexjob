@@ -290,6 +290,78 @@ test('custom profile fields can provide contextual evidence without pretending t
   assert.equal(sqlEvidence?.match, 'Direct');
 });
 
+test('volunteering, training, awards and publications inform transferable evidence without becoming paid-work tenure', () => {
+  const candidate: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE,
+    volunteering: ['Coordinated stakeholder interviews and market research for a community enterprise programme.'],
+    training: ['Completed Power BI training and built reporting dashboards for a 10-week analytics project.'],
+    awards: ['Recognized for leading a university research and debate team.'],
+    publications: ['Published a market research article on consumer behaviour.']
+  };
+  const posting = {
+    ...role,
+    id: 'supplemental-evidence-role',
+    requiredSkills: ['Market Research', 'Power BI'],
+    preferredSkills: [],
+    tags: ['Market Research', 'Power BI'],
+    requirements: ['Market Research', 'Power BI']
+  };
+  const skills = calculateSkillFit(posting, candidate);
+  assert.equal(skills.notScored, undefined);
+  const bySignal = Object.fromEntries((skills.evidenceDetails || []).map(item => [item.signal, item]));
+  assert.equal(bySignal['Market Research']?.match, 'Transferable');
+  assert.equal(bySignal['Power BI']?.match, 'Transferable');
+  assert.equal(bySignal['Power BI']?.source, 'Transferable experience');
+  assert.ok(getJobClarificationQuestions(posting, candidate).some(question => question.label === 'Power BI'), 'A transferable record still triggers a practical-skill confirmation when no work/project proof is recorded.');
+  assert.equal(candidate.yearsOfExperience, 0, 'Volunteering and training must not be converted into employment years.');
+});
+
+test('career alignment considers explicit work-life preferences and leaves unstated conditions unknown', () => {
+  const aligned = assessJob({
+    ...role,
+    description: 'Business Analyst role in Dhaka. Full-time hybrid position. Collaborative cross-functional team. Predictable standard business hours. Individual contributor role.'
+  }, {
+    ...calibratedProfile,
+    targetRole: '',
+    minSalaryExpectation: 0,
+    preferredRoleFamilies: ['Business Analyst'],
+    preferredEmploymentTypes: ['Full-time'],
+    preferredWorkStyles: ['Hybrid'],
+    preferredLocations: ['Dhaka'],
+    preferredTeamEnvironments: ['cross-functional'],
+    pressurePreference: 'Predictable',
+    managementPreference: 'Individual contributor'
+  });
+  const misaligned = assessJob({
+    ...role,
+    description: 'Business Analyst role in Dhaka. Full-time on-site role. Fast-paced environment with direct reports and regular travel.'
+  }, {
+    ...calibratedProfile,
+    targetRole: '',
+    minSalaryExpectation: 0,
+    preferredRoleFamilies: ['Business Analyst'],
+    preferredEmploymentTypes: ['Full-time'],
+    preferredWorkStyles: ['Hybrid'],
+    preferredLocations: ['Dhaka'],
+    preferredTeamEnvironments: ['cross-functional'],
+    pressurePreference: 'Predictable',
+    managementPreference: 'Individual contributor'
+  });
+  const score = (result: ReturnType<typeof assessJob>) => result.factorAssessment?.factors.find(factor => factor.id === 'careerAlignment')?.rating ?? null;
+  assert.ok((score(aligned) || 0) > (score(misaligned) || 0));
+  assert.ok(aligned.factorAssessment?.factors.find(factor => factor.id === 'careerAlignment')?.supportingEvidence.some(item => /Work arrangement: matches/i.test(item)));
+  const unknown = assessJob({ ...role, description: 'Business Analyst role.' }, {
+    ...calibratedProfile,
+    targetRole: '',
+    minSalaryExpectation: 0,
+    preferredCompanyStages: ['Early-stage startup'],
+    travelPreference: 'No travel'
+  });
+  const factor = unknown.factorAssessment?.factors.find(item => item.id === 'careerAlignment');
+  assert.ok(factor?.gaps.some(item => /company stage/i.test(item)));
+  assert.ok(factor?.gaps.some(item => /Travel expectations/i.test(item)));
+});
+
 test('nationality and residence alone do not mark a candidate eligible for work', () => {
   const overseasRole = { ...role, location: 'Toronto, Canada', workStyle: 'On-site' as const, visaSponsorship: 'Not Sponsored' as const };
   const candidate = { ...calibratedProfile, nationality: 'Bangladeshi', profileLocation: 'Dhaka, Bangladesh', workAuthorizationCountries: [] };
