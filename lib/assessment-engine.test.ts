@@ -1,0 +1,338 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_USER_PROFILE, assessJob, calculateCompatibility, calculateSkillFit,
+  applyScheduleUpdate, clearJobSchedule, parseSalaryBounds, sortScheduledJobs,
+  nextConnectionStatus, validateVaultBackup, calculateTargetRoleAlignment, getJobClarificationQuestions, jobClarificationKey
+} from './assessment-engine';
+import { Job, UserProfileAssessment } from './types';
+
+const role: Job = {
+  id: 'role-1', title: 'Business Analyst', company: 'Northstar Advisory',
+  industry: 'Consulting & Advisory', industryEvidence: 'Inferred', location: 'Dhaka',
+  type: 'Full-time', workStyle: 'Hybrid', experienceLevel: 'Entry-Level',
+  visaSponsorship: 'Not stated', competitionLevel: 'Not stated',
+  salaryRange: 'BDT 50,000 - 70,000', salaryCurrency: 'BDT', equity: 'N/A',
+  tags: ['Excel', 'Market Research', 'Power BI'], department: 'Consulting & Advisory',
+  description: 'Entry-level role requiring 1 years of experience. Salary is BDT 50,000 - 70,000 per month.',
+  minimumYearsExperience: 1, salaryPayPeriod: 'Monthly',
+  requiredSkills: ['Excel', 'Market Research', 'Power BI'],
+  requirements: ['Excel', 'Market Research', 'Power BI'], responsibilities: [], perks: [],
+  stage: 'shortlist'
+};
+
+const calibratedProfile: UserProfileAssessment = {
+  ...DEFAULT_USER_PROFILE,
+  fullName: 'Sample Candidate', targetRole: 'Business Analyst',
+  primarySkills: ['Excel', 'Market Research'], secondarySkills: ['Power BI'],
+  currentSeniority: 'Entry-Level', yearsOfExperience: 2,
+  preferredWorkType: 'Hybrid Flexible', minSalaryExpectation: 45000,
+  salaryCurrency: 'BDT', salaryPayPeriod: 'Monthly'
+};
+
+test('blank profile and evidence-free roles are not assigned fictional scores', () => {
+  assert.equal(calculateSkillFit(role, DEFAULT_USER_PROFILE).notScored, true);
+  assert.equal(calculateCompatibility({ ...role, workStyle: 'Not stated', experienceLevel: 'Not stated', salaryRange: 'N/A', salaryCurrency: undefined }, DEFAULT_USER_PROFILE).notScored, true);
+  assert.equal(assessJob(role, DEFAULT_USER_PROFILE).notScored, true);
+  assert.equal(assessJob(role, DEFAULT_USER_PROFILE).decisionLabel, 'Insufficient evidence');
+});
+
+test('skill fit grades self-reported and contextual evidence differently instead of binary overlap', () => {
+  const result = calculateSkillFit(role, calibratedProfile);
+  assert.equal(result.notScored, undefined);
+  assert.ok(result.score >= 40 && result.score < 70);
+  assert.match(result.verdict, /direct-evidence signals/i);
+  assert.ok(result.components.some(c => c.name === 'Required capabilities'));
+  assert.ok(result.evidenceDetails?.some(detail => detail.signal === 'Power BI' && detail.source === 'Supporting skill list'));
+  assert.equal(result.evidenceDetails?.length, 3);
+  assert.ok(result.evidenceDetails?.every(detail => detail.match === 'Direct'));
+  assert.equal(result.evidenceDetails?.[0].score, 60);
+});
+
+test('compatibility only compares stated, comparable facts and respects currency', () => {
+  const aligned = calculateCompatibility(role, calibratedProfile);
+  assert.ok(aligned.score >= 75 && aligned.score < 90);
+  assert.ok(aligned.evidenceCoverage && aligned.evidenceCoverage < 100);
+  assert.ok(aligned.components.some(c => c.name === 'Career direction'));
+  assert.ok(aligned.components.some(c => c.name === 'Minimum experience'));
+  const differentCurrency = calculateCompatibility(
+    { ...role, salaryCurrency: 'USD', salaryRange: 'USD 50,000 - 70,000' }, calibratedProfile
+  );
+  assert.equal(differentCurrency.components.some((c) => c.name === 'Compensation alignment'), false);
+  const differentPeriod = calculateCompatibility({ ...role, salaryPayPeriod: 'Annual' }, calibratedProfile);
+  assert.equal(differentPeriod.components.some((c) => c.name === 'Compensation alignment'), false);
+  const unknown = calculateCompatibility({ ...role, workStyle: 'Not stated', experienceLevel: 'Not stated', salaryRange: 'N/A', salaryCurrency: undefined }, DEFAULT_USER_PROFILE);
+  assert.equal(unknown.notScored, true);
+});
+
+
+test('sparse compatibility evidence is calibrated toward neutral instead of reading as a near-perfect match', () => {
+  const sparseProfile = { ...DEFAULT_USER_PROFILE, currentSeniority: 'Entry-Level' as const };
+  const sparseJob = { ...role, experienceLevel: 'Entry-Level' as const, workStyle: 'Not stated' as const, minimumYearsExperience: 0, salaryRange: 'N/A', salaryCurrency: undefined, requiredEducation: [] };
+  const result = calculateCompatibility(sparseJob, sparseProfile);
+  assert.equal(result.components.length, 1);
+  assert.equal(result.evidenceCoverage, 13);
+  assert.ok(result.score >= 54 && result.score <= 57);
+  assert.match(result.verdict, /raw dimension alignment/i);
+});
+
+test('schedule stores exactly a date and action, without overwriting application deadline', () => {
+  const original = { ...role, deadline: '2027-01-15' };
+  const scheduled = applyScheduleUpdate(original, { appointedDate: '2026-12-02', action: 'Research' });
+  assert.deepEqual(scheduled.scheduledData, { appointedDate: '2026-12-02', action: 'Research' });
+  assert.equal(scheduled.deadline, '2027-01-15');
+  assert.equal(scheduled.statusAssurance, 'scheduled');
+  assert.equal(scheduled.checklist?.scheduleLocked, true);
+  const cleared = clearJobSchedule(scheduled);
+  assert.equal(cleared.scheduledData, undefined);
+  assert.equal(cleared.checklist?.scheduleLocked, false);
+});
+
+test('schedules sort by assigned date and only known connection workflow transitions are used', () => {
+  const later = applyScheduleUpdate({ ...role, id: 'later' }, { appointedDate: '2026-12-12', action: 'Apply' });
+  const earlier = applyScheduleUpdate({ ...role, id: 'earlier' }, { appointedDate: '2026-11-25', action: 'CV Update' });
+  assert.deepEqual(sortScheduledJobs([later, earlier]).map((j) => j.id), ['earlier', 'later']);
+  assert.equal(nextConnectionStatus('To Investigate'), 'Make Project Proposal');
+  assert.equal(nextConnectionStatus('Connected / Engaged'), 'Connected / Engaged');
+});
+
+test('salary parsing requires a visible currency and backup validation rejects malformed payloads', () => {
+  assert.deepEqual(parseSalaryBounds('USD 50k - 70k'), { min: 50000, max: 70000 });
+  assert.equal(parseSalaryBounds('50,000 - 70,000'), null);
+  assert.equal(validateVaultBackup({ nope: true }), null);
+  const restored = validateVaultBackup({ jobs: [role], connections: [], profile: DEFAULT_USER_PROFILE });
+  assert.equal(restored?.jobs.length, 1);
+});
+
+
+test('education requirements are assessed only when both sides contain usable evidence', () => {
+  const candidate = { ...calibratedProfile, educationBackground: ['BBA, Institute of Business Administration'] };
+  const requirement = { ...role, requiredEducation: ["Bachelor's degree in business administration"] };
+  const result = calculateCompatibility(requirement, candidate);
+  assert.ok(result.components.some(component => component.name === 'Education & discipline' && component.pointsScored === 100));
+  const unknown = calculateCompatibility({ ...requirement, requiredEducation: [] }, { ...candidate, educationBackground: [] });
+  assert.equal(unknown.components.some(component => component.name === 'Education & discipline'), false);
+});
+
+
+test('salary parsing handles international currencies, pay period normalization and compact lakh notation', () => {
+  assert.deepEqual(parseSalaryBounds('EUR 50k – 70k'), { min: 50000, max: 70000 });
+  assert.deepEqual(parseSalaryBounds('BDT 1.2 lakh - 1.5 lakh'), { min: 120000, max: 150000 });
+  assert.deepEqual(parseSalaryBounds('GBP 42,000 to 48,000'), { min: 42000, max: 48000 });
+});
+
+test('work-history and project evidence are differentiated from transferable-only matches', () => {
+  const candidate = { ...calibratedProfile, primarySkills: ['Excel'], secondarySkills: ['Stakeholder Management'], workExperience: 'Coordinated stakeholder meetings and prepared Excel reports.', notableProjects: ['Market mapping project using secondary research'] };
+  const job = { ...role, requiredSkills: ['Excel', 'Market Research', 'Power BI'], preferredSkills: ['Stakeholder Management'] };
+  const result = calculateSkillFit(job, candidate);
+  const byName = Object.fromEntries((result.evidenceDetails || []).map(item => [item.signal, item]));
+  assert.equal(byName.Excel?.match, 'Direct');
+  assert.equal(byName['Market Research']?.match, 'Direct');
+  assert.equal(byName['Power BI']?.match, 'Transferable');
+  assert.equal(byName['Stakeholder Management']?.priority, 'Preferred');
+});
+
+
+test('target-role alignment distinguishes adjacent roles from known unrelated role families', () => {
+  assert.ok((calculateTargetRoleAlignment('Financial Analyst', 'Investment Analyst') || 0) >= 80);
+  assert.ok((calculateTargetRoleAlignment('Management Consultant', 'Strategy Consultant') || 0) >= 80);
+  assert.ok((calculateTargetRoleAlignment('Talent Acquisition', 'Recruitment Specialist') || 0) >= 80);
+  assert.equal(calculateTargetRoleAlignment('Financial Analyst', 'Digital Marketing Manager'), 26);
+  assert.equal(calculateTargetRoleAlignment('', 'Business Analyst'), null);
+});
+
+test('education matching does not confuse incidental letters with professional qualifications', () => {
+  const candidate = { ...calibratedProfile, educationBackground: ['BBA, Institute of Business Administration'] };
+  const bachelorsOnly = calculateCompatibility({ ...role, requiredEducation: ["Bachelor's degree"] }, candidate);
+  assert.ok(bachelorsOnly.components.some(component => component.name === 'Education & discipline' && component.pointsScored === 100));
+  const finance = calculateCompatibility({ ...role, requiredEducation: ["Bachelor's degree in finance"] }, candidate);
+  assert.ok(finance.components.some(component => component.name === 'Education & discipline' && component.pointsScored < 100));
+});
+
+
+
+
+test('career direction conflict receives a meaningful compatibility penalty', () => {
+  const unrelated = calculateCompatibility(
+    { ...role, title: 'Digital Marketing Manager', department: 'Marketing', industry: 'Marketing & Growth' as const },
+    { ...calibratedProfile, targetRole: 'Financial Analyst' }
+  );
+  const direction = unrelated.components.find(component => component.name === 'Career direction');
+  assert.equal(direction?.pointsScored, 26);
+  assert.equal(direction?.weight, 23);
+});
+
+test('academic specialization changes discipline alignment across role families', () => {
+  const marketingGraduate = { ...calibratedProfile, educationBackground: ['BBA in Marketing'] };
+  const marketingRole = { ...role, title: 'Marketing Manager', department: 'Marketing', industry: 'Marketing & Growth' as const, requiredEducation: [] };
+  const strategyRole = { ...role, title: 'Strategy Consultant', department: 'Strategy', industry: 'Consulting & Advisory' as const, requiredEducation: [] };
+  const financeRole = { ...role, title: 'Investment Analyst', department: 'Investments', industry: 'Financial Services' as const, requiredEducation: [] };
+  const educationScore = (job: Job) => calculateCompatibility(job, marketingGraduate).components.find(item => item.name === 'Education & discipline')?.pointsScored;
+  assert.equal(educationScore(marketingRole), 100);
+  assert.equal(educationScore(strategyRole), 84);
+  assert.equal(educationScore(financeRole), 42);
+});
+
+
+
+test('specific role functions outrank generic consultant wording and unmapped education stays unscored', () => {
+  assert.ok((calculateTargetRoleAlignment('Marketing Manager', 'Marketing Consultant') || 0) >= 80);
+  assert.ok((calculateTargetRoleAlignment('HR Business Partner', 'Recruitment Consultant') || 0) >= 80);
+  const candidate = { ...calibratedProfile, educationBackground: ['BBA in Marketing'] };
+  const unmapped = { ...role, title: 'Regional Liaison Officer', department: 'External Affairs', industry: 'Unclassified' as const, requiredEducation: [] };
+  const result = calculateCompatibility(unmapped, candidate);
+  assert.equal(result.components.some(component => component.name === 'Education & discipline'), false);
+});
+
+test('contextual work relevance recognizes equivalent commercial and real-estate wording', () => {
+  const candidate = {
+    ...calibratedProfile,
+    workExperience: 'Researched property market trends, prepared feasibility studies and assessed commercial opportunities for a residential development project.'
+  };
+  const related = calculateCompatibility({
+    ...role, title: 'Real Estate Analyst', industry: 'Real Estate & Construction', department: 'Property Investments',
+    responsibilities: ['Conduct real estate market analysis', 'Prepare feasibility analysis for property investment'],
+    requiredSkills: [], preferredSkills: [], tags: [], requiredEducation: [], requirements: []
+  }, candidate);
+  const relevance = related.components.find(component => component.name === 'Relevant work context');
+  assert.ok((relevance?.pointsScored || 0) >= 70);
+});
+
+test('role scores change when project, work-history and education evidence change', () => {
+  const wellEvidenced: UserProfileAssessment = {
+    ...calibratedProfile,
+    targetRole: 'Business Analyst',
+    educationBackground: ['BBA in Business Administration'],
+    workExperience: 'Prepared Excel and Power BI dashboards for management reporting and analysed monthly sales trends. Coordinated stakeholder interviews and delivered market research summaries.',
+    notableProjects: ['Market research project: conducted competitor analysis, interviewed 18 customers and presented recommendations.']
+  };
+  const thinEvidence: UserProfileAssessment = { ...calibratedProfile, primarySkills: [], secondarySkills: ['Excel'], workExperience: '', notableProjects: [], educationBackground: [] };
+  const strong = assessJob(role, wellEvidenced);
+  const thin = assessJob(role, thinEvidence);
+  const strongSkills = calculateSkillFit(role, wellEvidenced);
+  const thinSkills = calculateSkillFit(role, thinEvidence);
+  const strongContext = calculateCompatibility(role, wellEvidenced);
+  assert.ok(strongSkills.score > thinSkills.score);
+  assert.ok(strongContext.components.some(component => component.name === 'Education & discipline'));
+  assert.ok(strongContext.components.some(component => component.name === 'Relevant work context'));
+  assert.ok((strong.factorAssessment?.overallRating ?? 0) > (thin.factorAssessment?.overallRating ?? 0));
+  assert.ok(strong.evidenceCoverage > thin.evidenceCoverage);
+  assert.ok(strong.nextActions.length > 0);
+  assert.ok(strong.decisionSummary.length > 20);
+  assert.ok([
+    'Insufficient evidence', 'Validate before prioritizing', 'Build capability evidence first',
+    'High practical friction', 'Priority application', 'Credible stretch', 'Selective opportunity'
+  ].includes(strong.decisionLabel));
+});
+
+test('role analysis surfaces evidence gaps and practical constraints separately from capability', () => {
+  const remoteOnly = { ...calibratedProfile, preferredWorkType: 'Remote Only' as const, workExperience: 'Managed local branch partnerships and prepared financial reports.', notableProjects: ['Retail banking analysis project.'] };
+  const onSiteRole = { ...role, workStyle: 'On-site' as const, title: 'Digital Marketing Executive', requiredSkills: ['SEO', 'Google Analytics'], tags: ['SEO', 'Google Analytics'], responsibilities: ['Manage SEO performance and digital acquisition campaigns'] };
+  const result = assessJob(onSiteRole, remoteOnly);
+  const workFactor = result.factorAssessment?.factors.find(factor => factor.id === 'workEligibility');
+  assert.ok(workFactor?.rating !== null && (workFactor?.rating || 10) <= 2);
+  assert.ok(result.nextActions.some(action => /work arrangement conflicts/i.test(action)));
+});
+
+test('role assessment returns ten explainable whole-number factors and no percentage match', () => {
+  const evidenceRichProfile: UserProfileAssessment = {
+    ...calibratedProfile,
+    targetRole: 'Business Analyst',
+    educationBackground: ['BBA in Marketing, Institute of Business Administration'],
+    workExperience: 'Conducted market research, analysed competitors, prepared Excel reports and Power BI dashboards. Coordinated stakeholder interviews and drafted SOPs for banking operations.',
+    workHistory: [{ role: 'Business Development Intern', employer: 'Mutual Trust Bank PLC', dateRange: 'Oct 2026 – Present', description: 'Conducted partner research, prepared SOPs and analysed competitors for non-resident banking services.', achievements: ['Prepared a structured partner opportunity assessment and presented findings to the team.'] }],
+    notableProjects: ['Market-entry research project with competitor mapping, customer interviews and recommendations.'],
+    achievements: ['Led a 5-person student team and delivered a market-entry proposal within 3 weeks.'],
+    industryExperience: ['Banking and financial services', 'Management consulting'],
+    tools: ['Excel', 'Power BI'],
+    preferredIndustries: ['Consulting & Advisory'],
+    workAuthorizationCountries: ['Bangladesh']
+  };
+  const result = assessJob(role, evidenceRichProfile);
+  const factors = result.factorAssessment?.factors || [];
+  assert.equal(factors.length, 10);
+  assert.equal(new Set(factors.map(factor => factor.id)).size, 10);
+  assert.ok(factors.every(factor => factor.rating === null || (Number.isInteger(factor.rating) && factor.rating >= 1 && factor.rating <= 10)));
+  assert.ok(result.factorAssessment?.ratedFactorCount >= 4);
+  assert.ok(result.factorAssessment?.overallRating === null || (Number.isInteger(result.factorAssessment?.overallRating) && result.factorAssessment.overallRating >= 1 && result.factorAssessment.overallRating <= 10));
+  assert.ok(factors.every(factor => factor.definition.length > 20 && factor.explanation.length > 20));
+  assert.ok(['High', 'Moderate', 'Low', 'Insufficient'].includes(result.factorAssessment?.confidence || ''));
+  assert.match(result.decisionSummary, /\/10/);
+  assert.equal('compositeScore' in result, false, 'The former composite percentage score is removed from job assessments.');
+  assert.equal('skillFit' in result, false, 'The former top-level skill-fit percentage is no longer part of job assessments.');
+  assert.equal('compatibility' in result, false, 'The former top-level compatibility percentage is no longer part of job assessments.');
+  assert.ok(result.decisionRationale.every(line => !/\/100|combined coverage/i.test(line)), 'Job decision explanations must use the 1–10 model rather than the old percentage model.');
+});
+
+test('assessment weights are configurable and a zero weight removes a factor from the overall calculation', () => {
+  const defaultResult = assessJob(role, calibratedProfile);
+  const noSkillWeight = assessJob(role, {
+    ...calibratedProfile,
+    assessmentWeights: { skills: 0 }
+  });
+  const skillFactor = noSkillWeight.factorAssessment?.factors.find(factor => factor.id === 'skills');
+  assert.ok(skillFactor);
+  assert.equal(skillFactor?.weight, 0);
+  assert.ok(skillFactor?.rating !== null, 'Factor remains visible even when it is excluded from the overall score');
+  assert.equal(noSkillWeight.factorAssessment?.ratedFactorCount, defaultResult.factorAssessment?.ratedFactorCount, 'Evidence remains counted when a factor is excluded from weighting.');
+  assert.ok((noSkillWeight.factorAssessment?.weightedFactorCount || 0) < (defaultResult.factorAssessment?.weightedFactorCount || 0));
+});
+
+test('custom profile fields can provide contextual evidence without pretending to be verified work history', () => {
+  const customEvidenceProfile = {
+    ...DEFAULT_USER_PROFILE,
+    customFields: [{ id: 'cf-1', label: 'SQL capability evidence', category: 'Technical skills', value: 'Used SQL to query sales and customer data for a class project.', enabled: true }]
+  };
+  const customJob = { ...role, requiredSkills: ['SQL'], preferredSkills: [], tags: ['SQL'], requirements: ['Use SQL to query and analyse business data'] };
+  const result = calculateSkillFit(customJob, customEvidenceProfile);
+  const sqlEvidence = result.evidenceDetails?.find(item => item.signal === 'SQL');
+  assert.equal(sqlEvidence?.source, 'Custom profile evidence');
+  assert.equal(sqlEvidence?.match, 'Direct');
+});
+
+test('nationality and residence alone do not mark a candidate eligible for work', () => {
+  const overseasRole = { ...role, location: 'Toronto, Canada', workStyle: 'On-site' as const, visaSponsorship: 'Not Sponsored' as const };
+  const candidate = { ...calibratedProfile, nationality: 'Bangladeshi', profileLocation: 'Dhaka, Bangladesh', workAuthorizationCountries: [] };
+  const result = assessJob(overseasRole, candidate);
+  assert.equal(result.factorAssessment?.eligibility.status, 'Needs verification');
+  assert.ok(result.factorAssessment?.eligibility.uncertainties.some(item => /work authorization/i.test(item)));
+});
+
+
+test('missing job requirements create per-job yes/no/not-sure questions and never become global profile claims', () => {
+  const clarificationRole: Job = {
+    ...role,
+    id: 'clarification-role-1',
+    requiredSkills: ['Power BI', 'Salesforce'],
+    preferredSkills: ['English'],
+    tags: ['Power BI', 'Salesforce', 'English'],
+    requirements: ['Able to attend 9pm–5am Bangladesh time', 'Willing to travel up to 10%']
+  };
+  const listedOnly: UserProfileAssessment = { ...DEFAULT_USER_PROFILE, secondarySkills: ['Power BI'] };
+  const questions = getJobClarificationQuestions(clarificationRole, listedOnly);
+  assert.ok(questions.some(question => question.label === 'Power BI' && question.required));
+  assert.ok(questions.some(question => question.label === 'Salesforce' && question.required));
+  assert.ok(questions.some(question => question.category === 'Other' && /9pm/i.test(question.label)));
+
+  const answered: UserProfileAssessment = {
+    ...listedOnly,
+    jobClarifications: [
+      { id: 'answer-1', jobId: clarificationRole.id, key: jobClarificationKey('Skill', 'Power BI'), category: 'Skill', label: 'Power BI', answer: 'No', updatedAt: '2026-11-25T00:00:00.000Z' },
+      { id: 'answer-2', jobId: clarificationRole.id, key: jobClarificationKey('Skill', 'Salesforce'), category: 'Skill', label: 'Salesforce', answer: 'Yes', updatedAt: '2026-11-25T00:00:00.000Z' },
+      { id: 'answer-3', jobId: clarificationRole.id, key: jobClarificationKey('Skill', 'English'), category: 'Skill', label: 'English', answer: 'Not sure', updatedAt: '2026-11-25T00:00:00.000Z' }
+    ]
+  };
+  const resolvedQuestions = getJobClarificationQuestions(clarificationRole, answered);
+  assert.ok(!resolvedQuestions.some(question => ['Power BI', 'Salesforce', 'English'].includes(question.label)));
+  assert.ok(resolvedQuestions.some(question => question.category === 'Other'), 'Other job-specific requirements remain answerable.');
+
+  const skillResult = calculateSkillFit(clarificationRole, answered);
+  assert.equal(skillResult.notScored, undefined, 'Every required skill has a job-specific answer.');
+  const evidence = Object.fromEntries((skillResult.evidenceDetails || []).map(item => [item.signal, item]));
+  assert.equal(evidence['Power BI']?.score, 0, 'No is recorded as a role-specific gap.');
+  assert.equal(evidence.Salesforce?.source, 'Job-specific self-confirmation');
+  assert.equal(evidence.English?.score, null, 'Not sure is not converted to a pass or fail.');
+
+  const anotherRoleQuestions = getJobClarificationQuestions({ ...clarificationRole, id: 'clarification-role-2' }, answered);
+  assert.ok(anotherRoleQuestions.some(question => question.label === 'Salesforce'), 'An answer for one vacancy must not leak into another vacancy.');
+});

@@ -1,0 +1,11 @@
+[build]
+  base = "."
+  command = "npm run verify && npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22.16.0"
+  NPM_VERSION = "10.9.2"
+  NPM_FLAGS = "--include=dev --no-audit --no-fund"
+  NODE_OPTIONS = "--max-old-space-size=4096"
+  NEXT_TELEMETRY_DISABLED = "1"

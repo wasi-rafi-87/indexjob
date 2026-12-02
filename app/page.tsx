@@ -1,0 +1,1075 @@
+'use client';
+
+import React, { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Job,
+  JobIndustry,
+  UserProfileAssessment,
+  JobClarificationAnswer,
+  JobClarificationCategory,
+  JobAssessmentResult,
+  LinkedInConnection,
+  ConnectionActionStatus,
+  ScheduledAction,
+  WorkStyle,
+  Opportunity,
+  OpportunityAction
+} from '@/lib/types';
+import { INITIAL_JOBS, INITIAL_CONNECTIONS } from '@/lib/mock-jobs';
+import {
+  DEFAULT_USER_PROFILE,
+  assessJob,
+  applyStageTransition,
+  applyScheduleUpdate,
+  clearJobSchedule,
+  buildConnectionsByJobMap,
+  syncJobLifecycle,
+  VaultBackupPayload
+} from '@/lib/assessment-engine';
+import { mergeParsedJobFacts, parseJobFromText } from '@/lib/job-parser';
+import { getImageMimeType, prepareImageForOcr, saveBrowserImage } from '@/lib/browser-image-store';
+import { INDUSTRY_VISUALS } from '@/lib/industry-meta';
+import { mergeCvProfile } from '@/lib/profile-merge';
+import { extractLinkedInProfileUrl } from '@/lib/linkedin-utils';
+import { normalizeExternalUrl } from '@/lib/job-links';
+import { normalizeOpportunityList, normalizeOpportunityRecord } from '@/lib/opportunity-utils';
+import GlacialAmbientField from '@/components/GlacialAmbientField';
+import LiveClock from '@/components/LiveClock';
+import FloatingDock, { ActiveTab } from '@/components/FloatingDock';
+import JobCard from '@/components/JobCard';
+import JobDetailModal from '@/components/JobDetailModal';
+import ScheduleModal from '@/components/ScheduleModal';
+import ScheduleView from '@/components/ScheduleView';
+import AssessmentModal from '@/components/AssessmentModal';
+import ImpactDashboard from '@/components/ImpactDashboard';
+import LinkedInNetworkView from '@/components/LinkedInNetworkView';
+import ProfileVaultView from '@/components/ProfileVaultView';
+import ArtifactsView from '@/components/ArtifactsView';
+import AddJobModal from '@/components/AddJobModal';
+import OpportunitiesView from '@/components/OpportunitiesView';
+import OpportunityScheduleModal from '@/components/OpportunityScheduleModal';
+import { Plus, CheckCircle2, ArrowRight, Sun, Moon, CalendarDays, X } from 'lucide-react';
+
+const STAGES: { id: Job['stage']; label: string }[] = [
+  { id: 'shortlist', label: 'Shortlist' },
+  { id: 'applied', label: 'Applied' },
+  { id: 'interview', label: 'Interview' },
+  { id: 'offer', label: 'Offer' }
+];
+
+const STORAGE_KEYS = {
+  jobs: 'career-workbench.v3.jobs',
+  connections: 'career-workbench.v3.connections',
+  profile: 'career-workbench.v3.profile',
+  theme: 'career-workbench.v3.theme',
+  opportunities: 'career-workbench.v1.opportunities'
+};
+
+const STORAGE_WRITE_DELAY_MS = 250;
+
+/** Persist one changed collection after the UI has had time to complete the interaction. */
+function useDebouncedLocalStorage<T>(
+  key: string,
+  value: T,
+  enabled: boolean,
+  readyRef: { current: boolean }
+) {
+  useEffect(() => {
+    if (!enabled || !readyRef.current) return;
+
+    let active = true;
+    let persisted = false;
+    const persist = () => {
+      if (!active || persisted) return;
+      persisted = true;
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // Preserve the app's existing best-effort local backup behaviour.
+      }
+    };
+
+    const persistenceWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    const idleHandle = persistenceWindow.requestIdleCallback?.(persist, { timeout: 2000 });
+    const timerHandle = idleHandle === undefined
+      ? window.setTimeout(persist, STORAGE_WRITE_DELAY_MS)
+      : undefined;
+    window.addEventListener('pagehide', persist);
+    return () => {
+      active = false;
+      if (timerHandle !== undefined) window.clearTimeout(timerHandle);
+      if (idleHandle !== undefined) persistenceWindow.cancelIdleCallback?.(idleHandle);
+      window.removeEventListener('pagehide', persist);
+    };
+  }, [key, value, enabled, readyRef]);
+}
+
+function subscribeNoop() {
+  return () => {};
+}
+
+function readStoredJobs(): Job[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.jobs);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return parsed.map((j: Job) => syncJobLifecycle({ ...j, applyUrl: normalizeExternalUrl(j.applyUrl), companyUrl: normalizeExternalUrl(j.companyUrl), sourceUrl: normalizeExternalUrl(j.sourceUrl), scheduledData: j.scheduledData ? { ...j.scheduledData, action: j.scheduledData.action || 'Apply' } : undefined }));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return INITIAL_JOBS;
+}
+
+function readStoredConnections(): LinkedInConnection[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.connections);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return INITIAL_CONNECTIONS;
+}
+
+function readStoredProfile(): UserProfileAssessment {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.profile);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed.fullName === 'string') return { ...DEFAULT_USER_PROFILE, ...parsed };
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_USER_PROFILE;
+}
+
+function buildJobFromPartial(partialJob: Partial<Job>, defaultStage: Job['stage']): Job {
+  const now = Date.now();
+  return syncJobLifecycle({
+    id: `job-${now}-${Math.random().toString(36).slice(2,7)}`,
+    title: partialJob.title || 'Untitled role',
+    company: partialJob.company || 'Company not identified',
+    industry: partialJob.industry || 'Unclassified',
+    industryEvidence: partialJob.industryEvidence || 'Unclassified',
+    location: partialJob.location || 'Not stated',
+    type: partialJob.type || 'Not stated',
+    workStyle: partialJob.workStyle || 'Not stated',
+    experienceLevel: partialJob.experienceLevel || 'Not stated',
+    visaSponsorship: partialJob.visaSponsorship || 'Not stated',
+    competitionLevel: partialJob.competitionLevel || 'Not stated',
+    postedDaysAgo: partialJob.postedDaysAgo,
+    postedAt: partialJob.postedAt,
+    applicantsCount: partialJob.applicantsCount,
+    salaryRange: partialJob.salaryRange || 'N/A',
+    salaryCurrency: partialJob.salaryCurrency,
+    salaryPayPeriod: partialJob.salaryPayPeriod,
+    requiredSkills: partialJob.requiredSkills || [],
+    preferredSkills: partialJob.preferredSkills || [],
+    requiredEducation: partialJob.requiredEducation || [],
+    minimumYearsExperience: partialJob.minimumYearsExperience,
+    metadataEvidence: partialJob.metadataEvidence,
+    equity: partialJob.equity || 'N/A',
+    applyUrl: normalizeExternalUrl(partialJob.applyUrl),
+    companyUrl: normalizeExternalUrl(partialJob.companyUrl),
+    companyLogoUrl: partialJob.companyLogoUrl?.startsWith('idb://') ? partialJob.companyLogoUrl : normalizeExternalUrl(partialJob.companyLogoUrl),
+    employerPostImageRef: partialJob.employerPostImageRef,
+    employerPostCaption: partialJob.employerPostCaption,
+    applicationEmail: partialJob.applicationEmail,
+    sourceUrl: normalizeExternalUrl(partialJob.sourceUrl),
+    fetchMethod: partialJob.fetchMethod || 'manual',
+    tags: partialJob.tags || [],
+    department: partialJob.department || partialJob.industry || 'Not stated',
+    description: partialJob.description || '',
+    requirements: partialJob.requirements || [],
+    responsibilities: partialJob.responsibilities || [],
+    perks: partialJob.perks || [],
+    stage: partialJob.stage || defaultStage || 'shortlist',
+    deadline: partialJob.deadline,
+    details: partialJob.details || []
+  });
+}
+
+
+function readStoredOpportunities(): Opportunity[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.opportunities);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return normalizeOpportunityList(parsed);
+    }
+  } catch { /* ignore malformed local backup */ }
+  return [];
+}
+
+function buildOpportunityFromPartial(partial: Partial<Opportunity>): Opportunity {
+  const now = new Date().toISOString();
+  const candidate: Opportunity = {
+    id: `opp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    title: partial.title?.trim() || 'Untitled opportunity',
+    provider: partial.provider?.trim() || 'Provider not identified',
+    kind: partial.kind || 'Other',
+    country: partial.country || 'Not stated',
+    deliveryMode: partial.deliveryMode || 'Not stated',
+    eligibleCountries: partial.eligibleCountries || [],
+    eligibleCountriesBasis: partial.eligibleCountriesBasis || 'Unclear',
+    targetFields: partial.targetFields || [],
+    targetLevels: partial.targetLevels || [],
+    eligibilityCriteria: partial.eligibilityCriteria || [],
+    applicationRequirements: partial.applicationRequirements || [],
+    benefits: partial.benefits || [],
+    awardAmountMin: partial.awardAmountMin,
+    awardAmountMax: partial.awardAmountMax,
+    awardCurrency: partial.awardCurrency,
+    awardAmountRaw: partial.awardAmountRaw,
+    awardPeriod: partial.awardPeriod,
+    fundingCoverage: partial.fundingCoverage || 'Not stated',
+    deadline: partial.deadline,
+    duration: partial.duration,
+    applicationUrl: partial.applicationUrl,
+    sourceUrl: partial.sourceUrl,
+    description: partial.description || '',
+    stage: partial.stage || 'discovered',
+    scheduledData: partial.scheduledData,
+    addedAt: partial.addedAt || now.slice(0, 10),
+    evidence: partial.evidence || { source: 'Manual' }
+  };
+  return normalizeOpportunityRecord(candidate) || candidate;
+}
+
+function buildConnectionRecord(
+  connData: Omit<LinkedInConnection, 'id' | 'addedAt'>
+): LinkedInConnection {
+  return {
+    ...connData,
+    id: `conn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    addedAt: new Date().toISOString().slice(0, 10)
+  };
+}
+
+function WorkspaceClient() {
+  const [jobs, setJobs] = useState<Job[]>(INITIAL_JOBS);
+  const [connections, setConnections] = useState<LinkedInConnection[]>(INITIAL_CONNECTIONS);
+  const [profile, setProfile] = useState<UserProfileAssessment>(DEFAULT_USER_PROFILE);
+  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
+  const [storageHydrated, setStorageHydrated] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('canvas');
+  const [theme, setTheme] = useState<'light'|'dark'>('light');
+  const [clockPanelOpen, setClockPanelOpen] = useState(false);
+  const [industryFilter, setIndustryFilter] = useState<JobIndustry | 'All'>('All');
+  const [workStyleFilter, setWorkStyleFilter] = useState<WorkStyle | 'All'>('All');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const [selectedJobIdForDetail, setSelectedJobIdForDetail] = useState<string | null>(null);
+  const [selectedJobIdForSchedule, setSelectedJobIdForSchedule] = useState<string | null>(null);
+  const [selectedOpportunityIdForSchedule, setSelectedOpportunityIdForSchedule] = useState<string | null>(null);
+  const [opportunityToOpenId, setOpportunityToOpenId] = useState<string | null>(null);
+  const [isAssessmentOpen, setIsAssessmentOpen] = useState<boolean>(false);
+  const [isNewJobOpen, setIsNewJobOpen] = useState<boolean>(false);
+  const [newJobStage, setNewJobStage] = useState<Job['stage']>('shortlist');
+  const [networkPrefill, setNetworkPrefill] = useState<{
+    company: string;
+    industry: JobIndustry;
+  } | null>(null);
+
+  const draggedJobIdRef = useRef<string | null>(null);
+  const [activeOverStage, setActiveOverStage] = useState<Job['stage'] | null>(null);
+  const [isDraggingFileOver, setIsDraggingFileOver] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    setJobs(readStoredJobs());
+    setConnections(readStoredConnections());
+    setProfile(readStoredProfile());
+    setOpportunities(readStoredOpportunities());
+    setStorageHydrated(true);
+    const storedTheme = localStorage.getItem(STORAGE_KEYS.theme);
+    if (storedTheme === 'dark' || storedTheme === 'light') setTheme(storedTheme);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(STORAGE_KEYS.theme, theme);
+  }, [theme]);
+
+  const storagePersistenceReadyRef = useRef(false);
+  useDebouncedLocalStorage(STORAGE_KEYS.jobs, jobs, storageHydrated, storagePersistenceReadyRef);
+  useDebouncedLocalStorage(STORAGE_KEYS.connections, connections, storageHydrated, storagePersistenceReadyRef);
+  useDebouncedLocalStorage(STORAGE_KEYS.profile, profile, storageHydrated, storagePersistenceReadyRef);
+  useDebouncedLocalStorage(STORAGE_KEYS.opportunities, opportunities, storageHydrated, storagePersistenceReadyRef);
+  useEffect(() => {
+    if (storageHydrated) storagePersistenceReadyRef.current = true;
+  }, [storageHydrated]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      if (['input', 'textarea', 'select'].includes(activeTag)) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        setActiveTab('canvas');
+        searchInputRef.current?.focus();
+      }
+      if (e.key === 'n') {
+        e.preventDefault();
+        setNewJobStage('shortlist');
+        setIsNewJobOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const selectedJobForDetail = useMemo(
+    () => jobs.find((j) => j.id === selectedJobIdForDetail) || null,
+    [jobs, selectedJobIdForDetail]
+  );
+
+  const selectedJobForSchedule = useMemo(
+    () => jobs.find((j) => j.id === selectedJobIdForSchedule) || null,
+    [jobs, selectedJobIdForSchedule]
+  );
+  const selectedOpportunityForSchedule = useMemo(() => opportunities.find(o => o.id === selectedOpportunityIdForSchedule) || null, [opportunities, selectedOpportunityIdForSchedule]);
+
+  const connectionMatchCacheRef = useRef(new WeakMap<Job, {
+    connections: LinkedInConnection[];
+    matches: LinkedInConnection[];
+  }>());
+
+  const connectionsByJobId = useMemo(() => {
+    const map: Record<string, LinkedInConnection[]> = {};
+    jobs.forEach((job) => {
+      const cached = connectionMatchCacheRef.current.get(job);
+      if (cached && cached.connections === connections) {
+        map[job.id] = cached.matches;
+        return;
+      }
+      const matches = buildConnectionsByJobMap([job], connections)[job.id] || [];
+      connectionMatchCacheRef.current.set(job, { connections, matches });
+      map[job.id] = matches;
+    });
+    return map;
+  }, [jobs, connections]);
+
+  const jobAssessmentCacheRef = useRef(new WeakMap<Job, {
+    profile: UserProfileAssessment;
+    matchingConnectionsCount: number;
+    result: JobAssessmentResult;
+  }>());
+
+  const assessments = useMemo(() => {
+    const map: Record<string, JobAssessmentResult> = {};
+    jobs.forEach((job) => {
+      const matchingConnectionsCount = (connectionsByJobId[job.id] || []).length;
+      const cached = jobAssessmentCacheRef.current.get(job);
+      if (cached && cached.profile === profile && cached.matchingConnectionsCount === matchingConnectionsCount) {
+        map[job.id] = cached.result;
+        return;
+      }
+      const result = assessJob(job, profile, matchingConnectionsCount);
+      jobAssessmentCacheRef.current.set(job, { profile, matchingConnectionsCount, result });
+      map[job.id] = result;
+    });
+    return map;
+  }, [jobs, connectionsByJobId, profile]);
+
+  const filteredJobs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return jobs.filter((j) => {
+      if (industryFilter !== 'All' && j.industry !== industryFilter) return false;
+      if (workStyleFilter !== 'All' && j.workStyle !== workStyleFilter) return false;
+      if (!q) return true;
+      return (
+        j.title.toLowerCase().includes(q) ||
+        j.company.toLowerCase().includes(q) ||
+        j.industry.toLowerCase().includes(q) ||
+        j.tags.some((t) => t.toLowerCase().includes(q)) ||
+        j.location.toLowerCase().includes(q)
+      );
+    });
+  }, [jobs, searchQuery, industryFilter, workStyleFilter]);
+
+  const scheduledJobs = useMemo(
+    () => jobs.filter((j) => Boolean(j.scheduledData) || j.status === 'scheduled'),
+    [jobs]
+  );
+
+  const todayScheduledOpportunities = useMemo(() => {
+    const now = new Date(); const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    return opportunities.filter(o => o.scheduledData?.appointedDate === today).sort((a,b) => a.title.localeCompare(b.title));
+  }, [opportunities]);
+
+  const todayScheduledJobs = useMemo(() => {
+    const now = new Date(); const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    return scheduledJobs.filter(j => j.scheduledData?.appointedDate === today).sort((a,b) => (a.company||'').localeCompare(b.company||''));
+  }, [scheduledJobs]);
+
+  const unscheduledShortlistJobs = useMemo(
+    () => jobs.filter((j) => j.stage === 'shortlist' && !j.scheduledData),
+    [jobs]
+  );
+
+
+
+  const handleSelectJob = useCallback((job: Job) => {
+    setSelectedJobIdForDetail(job.id);
+  }, []);
+
+  const handleDragStart = useCallback((e: React.DragEvent, job: Job) => {
+    draggedJobIdRef.current = job.id;
+    e.dataTransfer.setData('text/plain', job.id);
+    e.dataTransfer.effectAllowed = 'move';
+  }, []);
+
+  const handleDragEnd = useCallback(() => {
+    draggedJobIdRef.current = null;
+    setActiveOverStage(null);
+    setIsDraggingFileOver(false);
+  }, []);
+
+  const handleStageDragOver = (e: React.DragEvent, stageId: Job['stage']) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (activeOverStage !== stageId) {
+      setActiveOverStage(stageId);
+    }
+  };
+
+  const handleAddJob = (partialJob: Partial<Job>) => {
+    const builtJob = buildJobFromPartial(partialJob, newJobStage);
+    setJobs((prev) => [builtJob, ...prev]);
+    setIsNewJobOpen(false);
+    showToast(`Assessed & added ${builtJob.company} to ${builtJob.stage}`);
+  };
+
+  const handleSaveJobLinks = (jobId: string, companyUrl?: string, applyUrl?: string, applicationEmail?: string, companyLogoUrl?: string) => {
+    setJobs((prev) => prev.map((job) => job.id === jobId
+      ? { ...job, companyUrl: normalizeExternalUrl(companyUrl), applyUrl: normalizeExternalUrl(applyUrl), applicationEmail: applicationEmail?.trim() || undefined, companyLogoUrl: companyLogoUrl?.startsWith('idb://') ? companyLogoUrl : normalizeExternalUrl(companyLogoUrl) }
+      : job));
+    showToast('Company and application links saved.');
+  };
+
+  const handleStageChange = (jobId: string, targetStage: Job['stage']) => {
+    setJobs((prev) =>
+      prev.map((j) => (j.id === jobId ? applyStageTransition(j, targetStage) : j))
+    );
+    const targetJob = jobs.find((j) => j.id === jobId);
+    if (targetJob) {
+      showToast(`Moved ${targetJob.company} to ${targetStage}`);
+    }
+  };
+
+  const handleStageDrop = (e: React.DragEvent, targetStage: Job['stage']) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setActiveOverStage(null);
+    setIsDraggingFileOver(false);
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      if (getImageMimeType(file)) {
+        void (async () => {
+          try {
+            const imageRef = await saveBrowserImage(file, 'post');
+            const form = new FormData(); form.append('file', await prepareImageForOcr(file));
+            const response = await fetch('/api/parse-job-image', { method: 'POST', body: form });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Image could not be read.');
+            handleAddJob({ ...(data.job || {}), employerPostImageRef: imageRef, stage: targetStage, fetchMethod: 'parsed_text' });
+          } catch (error) {
+            showToast(error instanceof Error ? error.message : 'Could not import this image.');
+          }
+        })();
+        return;
+      }
+      file.text().then((text) => {
+        const parsed = parseJobFromText(text, { fileName: file.name });
+        handleAddJob({ ...parsed, stage: targetStage });
+      }).catch(() => showToast('Could not read the dropped file. Try pasting its text or using the image intake.'));
+      return;
+    }
+
+    const droppedUri = e.dataTransfer.getData('text/uri-list')?.trim();
+    const droppedText = e.dataTransfer.getData('text/plain')?.trim();
+    const droppedHtml = e.dataTransfer.getData('text/html') || '';
+    const htmlHref = droppedHtml.match(/\bhref\s*=\s*([\"'])(https?:\/\/[^\"']+)\1/i)?.[2];
+    const jobId = draggedJobIdRef.current || (droppedText && jobs.some((j) => j.id === droppedText) ? droppedText : null);
+
+    if (jobId) {
+      handleStageChange(jobId, targetStage);
+      draggedJobIdRef.current = null;
+      return;
+    }
+
+    const candidates = [
+      ...(droppedUri || '').split(/\r?\n/).map(value => value.trim()).filter(value => value && !value.startsWith('#')),
+      htmlHref || '',
+      ...((droppedText || '').match(/https?:\/\/[^\s<>"']+/gi) || [])
+    ];
+    const externalUrl = candidates.map(value => normalizeExternalUrl(value)).find(Boolean) || null;
+
+    if (externalUrl) {
+      showToast('Fetching dropped job URL...');
+      const pastedDetails = (droppedText || '').length >= 30 ? parseJobFromText(droppedText || '', { sourceUrl: externalUrl }) : {};
+      fetch('/api/fetch-job', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: externalUrl })
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          const fetched = { ...(data?.job || {}), sourceUrl: externalUrl } as Partial<Job>;
+          handleAddJob({ ...mergeParsedJobFacts(pastedDetails, fetched), stage: targetStage });
+          if (data?.status === 'fallback_needed' && !pastedDetails.title) showToast(data.warning || 'The page could not be fully read. Open the job to complete missing details.');
+        })
+        .catch(() => {
+          const fallback = parseJobFromText('', { sourceUrl: externalUrl });
+          handleAddJob({ ...mergeParsedJobFacts(pastedDetails, fallback), stage: targetStage });
+        });
+      return;
+    }
+
+    if (droppedText && droppedText.length >= 24) {
+      const parsed = parseJobFromText(droppedText);
+      handleAddJob({ ...parsed, stage: targetStage });
+    }
+  };
+
+  const handleRemoveJob = useCallback((jobId: string) => {
+    setJobs((prev) => prev.filter((j) => j.id !== jobId));
+    setSelectedJobIdForDetail((current) => current === jobId ? null : current);
+    showToast('Removed opportunity from pipeline.');
+  }, [showToast]);
+
+  const handleScheduleDrop = (itemId: string) => {
+    const job = jobs.find(j => j.id === itemId);
+    if (job) { setSelectedJobIdForSchedule(job.id); showToast(`Choose a date and action for ${job.company}.`); return; }
+    const opportunity = opportunities.find(o => o.id === itemId);
+    if (opportunity) { setSelectedOpportunityIdForSchedule(opportunity.id); setActiveTab('opportunities'); showToast(`Choose a date and action for ${opportunity.title}.`); }
+  };
+
+  const handleConfirmSchedule = (
+    jobId: string,
+    scheduleData: NonNullable<Job['scheduledData']>
+  ) => {
+    setJobs((prev) =>
+      prev.map((j) => (j.id === jobId ? applyScheduleUpdate(j, scheduleData) : j))
+    );
+    showToast('Execution commitment locked in Schedule tab.');
+  };
+
+  const handleUnscheduleJob = (jobId: string) => {
+    setJobs((prev) => prev.map((j) => (j.id === jobId ? clearJobSchedule(j) : j)));
+    showToast('Removed schedule lock.');
+  };
+
+  const handleAddOpportunity = useCallback((partial: Partial<Opportunity>) => {
+    const opportunity = buildOpportunityFromPartial(partial);
+    setOpportunities(prev => [opportunity, ...prev]);
+    showToast(`Added ${opportunity.title} to Opportunities.`);
+    return opportunity;
+  }, [showToast]);
+  const handleUpdateOpportunity = useCallback((opportunity: Opportunity) => {
+    const normalized = normalizeOpportunityRecord(opportunity);
+    if (!normalized) { showToast('That opportunity record could not be saved safely. Check its title and details.'); return; }
+    setOpportunities(prev => prev.map(item => item.id === normalized.id ? normalized : item));
+  }, [showToast]);
+  const handleDeleteOpportunity = useCallback((id: string) => {
+    setOpportunities(prev => prev.filter(item => item.id !== id));
+    showToast('Removed opportunity.');
+  }, [showToast]);
+  const handleConfirmOpportunitySchedule = useCallback((id: string, data: { appointedDate: string; action: OpportunityAction }) => {
+    setOpportunities(prev => prev.map(item => item.id === id ? { ...item, scheduledData: { appointedDate: data.appointedDate, action: data.action } } : item));
+    showToast('Opportunity task added to the shared Schedule.');
+  }, [showToast]);
+  const handleUnscheduleOpportunity = useCallback((id: string) => {
+    setOpportunities(prev => prev.map(item => item.id === id ? { ...item, scheduledData: undefined } : item));
+    showToast('Removed opportunity schedule.');
+  }, [showToast]);
+  const handleScheduleOpportunity = useCallback((opportunity: Opportunity) => {
+    setSelectedOpportunityIdForSchedule(opportunity.id);
+  }, []);
+  const handleClearOpenOpportunity = useCallback(() => {
+    setOpportunityToOpenId(null);
+  }, []);
+
+
+
+  const handleAddConnection = (connData: Omit<LinkedInConnection, 'id' | 'addedAt'>) => {
+    const normalizedUrl = extractLinkedInProfileUrl(connData.linkedinUrl) || connData.linkedinUrl;
+    const duplicate = connections.find(connection => (extractLinkedInProfileUrl(connection.linkedinUrl) || connection.linkedinUrl) === normalizedUrl);
+    if (duplicate) { showToast(`${duplicate.name} is already in your LinkedIn Network.`); return; }
+    const newConn = buildConnectionRecord({ ...connData, linkedinUrl: normalizedUrl, profileUrl: normalizedUrl });
+    setConnections((prev) => [newConn, ...prev]);
+    showToast(`Added ${newConn.name} (${newConn.company}) to LinkedIn Network`);
+  };
+
+  const handleUpdateConnectionStatus = (id: string, status: ConnectionActionStatus) => {
+    setConnections((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, actionStatus: status } : c))
+    );
+    showToast(`Updated outreach status to "${status}"`);
+  };
+
+  const handleUpdateConnectionAction = (id: string, selectedAction: import('@/lib/types').ConnectionAction) => {
+    const utility = selectedAction;
+    setConnections((prev) => prev.map((c) => c.id === id ? { ...c, selectedAction, utility, generatedBrief: c.generatedBrief?.action === selectedAction ? c.generatedBrief : undefined } : c));
+    showToast(`Updated engagement action to "${selectedAction}"`);
+  };
+
+  const handleUpdateConnectionBrief = (id: string, brief: NonNullable<LinkedInConnection['generatedBrief']>) => {
+    setConnections((prev) => prev.map((c) => c.id === id ? { ...c, generatedBrief: brief } : c));
+  };
+
+  const handleUpdateConnectionNotes = (id: string, notes: string) => {
+    setConnections((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, notes } : c))
+    );
+    showToast('Updated connection note.');
+  };
+
+  const handleDeleteConnection = (id: string) => {
+    setConnections((prev) => prev.filter((c) => c.id !== id));
+    showToast('Removed connection from network.');
+  };
+
+  const handleQuickAddConnection = (company: string, industry: JobIndustry) => {
+    setNetworkPrefill({ company, industry });
+    setActiveTab('network');
+  };
+
+  const handleJobClarification = (jobId: string, key: string, category: JobClarificationCategory, label: string, answer: JobClarificationAnswer) => {
+    setProfile(prev => {
+      const id = `${jobId}:${key}`;
+      const next = { id, jobId, key, category, label, answer, updatedAt: new Date().toISOString() };
+      return { ...prev, jobClarifications: [...(prev.jobClarifications || []).filter(item => item.id !== id), next] };
+    });
+    showToast('Job-specific answer saved. This role assessment is recalculating.');
+  };
+
+  const handleImportCvProfile = (partial: Partial<UserProfileAssessment>) => {
+    setProfile(prev => mergeCvProfile(prev, partial));
+    setIsAssessmentOpen(true);
+    showToast('CV extracted. Existing profile details were preserved where the new file had no clear evidence. Review before saving.');
+  };
+
+  const handleImportVault = (payload: VaultBackupPayload) => {
+    setJobs(payload.jobs);
+    setConnections(payload.connections);
+    setProfile(payload.profile);
+    setOpportunities(normalizeOpportunityList(payload.opportunities || []));
+    showToast(`Restored ${payload.jobs.length} roles, ${payload.opportunities?.length || 0} funding opportunities & ${payload.connections.length} contacts.`);
+  };
+
+  const handleResetWorkspace = () => {
+    setJobs(INITIAL_JOBS);
+    setConnections(INITIAL_CONNECTIONS);
+    setProfile(DEFAULT_USER_PROFILE);
+    setOpportunities([]);
+    localStorage.removeItem(STORAGE_KEYS.opportunities);
+    localStorage.removeItem(STORAGE_KEYS.jobs);
+    localStorage.removeItem(STORAGE_KEYS.connections);
+    localStorage.removeItem(STORAGE_KEYS.profile);
+    showToast('Workspace reset to clean baseline.');
+  };
+
+  const industryKeys: JobIndustry[] = Array.from(new Set<JobIndustry>(jobs.map((job: Job) => job.industry)));
+  const scheduledOpportunities = opportunities.filter(o => Boolean(o.scheduledData));
+  const unscheduledOpportunities = opportunities.filter(o => !o.scheduledData && !['awarded','closed'].includes(o.stage));
+  const industryLegendList = industryKeys.map((industry) => INDUSTRY_VISUALS[industry]).filter(Boolean);
+
+  return (
+    <div
+      className="relative min-h-screen bg-[#f4f6f9] text-[#0b0f17] selection:bg-[#0b0f17] selection:text-[#f4f6f9]"
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
+          e.preventDefault();
+          setIsDraggingFileOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setIsDraggingFileOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer?.files?.length) {
+          e.preventDefault();
+          setIsDraggingFileOver(false);
+          if (activeTab !== 'opportunities') handleStageDrop(e, 'shortlist');
+        }
+      }}
+    >
+      <GlacialAmbientField />
+
+      <div className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-end px-4 sm:px-7">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/90 px-3 py-2 shadow-lg backdrop-blur-xl">
+          <button type="button" onClick={() => setClockPanelOpen(v => !v)} className="inline-flex items-center gap-2 rounded-full px-2 py-1 text-xs font-mono" aria-expanded={clockPanelOpen} aria-label="Open today's schedule">
+            <LiveClock />
+            <CalendarDays size={14}/>
+          </button>
+          <button type="button" onClick={() => {setNewJobStage('shortlist');setIsNewJobOpen(true)}} className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-3 py-1.5 text-xs text-[var(--primary-foreground)]"><Plus size={13}/> Add / Fetch</button>
+          <button type="button" onClick={() => setTheme(t => t === 'light' ? 'dark':'light')} aria-label={`Switch to ${theme==='light'?'dark':'light'} mode`} className="rounded-full border border-[var(--border)] p-2">{theme==='light'?<Moon size={14}/>:<Sun size={14}/>}</button>
+        </div>
+      </div>
+      <AnimatePresence>
+        {clockPanelOpen && <motion.aside initial={{opacity:0,y:-8}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-8}} className="fixed right-4 top-[4.5rem] z-[60] w-[min(420px,calc(100vw-2rem))] max-h-[72vh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--popover)] p-4 shadow-2xl backdrop-blur-xl">
+          <div className="mb-3 flex items-center justify-between"><div><p className="label-mono text-[var(--muted-foreground)]">Today</p><h2 className="font-semibold">Scheduled tasks · {todayScheduledJobs.length + todayScheduledOpportunities.length}</h2></div><button onClick={()=>setClockPanelOpen(false)} aria-label="Close today's schedule"><X size={17}/></button></div>
+          {todayScheduledJobs.length===0 && todayScheduledOpportunities.length===0?<p className="rounded-xl border border-dashed border-[var(--border)] p-5 text-sm text-[var(--muted-foreground)]">Nothing scheduled for today. Your calendar is clear.</p>:<div className="space-y-2">{todayScheduledJobs.map(j=><button key={j.id} onClick={()=>{setSelectedJobIdForDetail(j.id);setClockPanelOpen(false)}} className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-left"><span className="block text-sm font-semibold">{j.title}</span><span className="block text-xs text-[var(--muted-foreground)]">{j.company} · {j.scheduledData?.action}</span></button>)}{todayScheduledOpportunities.map(o=><button key={o.id} onClick={()=>{setOpportunityToOpenId(o.id);setActiveTab('opportunities');setClockPanelOpen(false)}} className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-left"><span className="block text-sm font-semibold">{o.title}</span><span className="block text-xs text-[var(--muted-foreground)]">{o.provider} · {o.scheduledData?.action} · Funding opportunity</span></button>)}</div>}
+          <button onClick={()=>{setActiveTab('schedule');setClockPanelOpen(false)}} className="mt-3 text-xs font-medium underline">Open full Schedule</button>
+        </motion.aside>}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50"
+          >
+            <div className="flex items-center gap-2 rounded-full border border-[#dce2ec] bg-white/95 backdrop-blur-md px-4 py-1.5 shadow-lg text-[11px] font-mono text-[#0b0f17]">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{toastMessage}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <main className="relative z-10 mx-auto max-w-[1400px] px-5 pb-32 pt-20 sm:px-8">
+        <AnimatePresence mode="wait">
+          {activeTab === 'canvas' && (
+            <motion.div
+              key="canvas"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+              className="space-y-5"
+            >
+              <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center rounded-xl border border-[var(--border)] bg-[var(--card)] p-3">
+                <input ref={searchInputRef} value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} placeholder="Search roles, companies, skills…  /" className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"/>
+                <select value={industryFilter} onChange={e=>setIndustryFilter(e.target.value as JobIndustry|'All')} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="All">All industries</option>{[...new Set(jobs.map(j=>j.industry))].sort().map(i=><option key={i}>{i}</option>)}</select>
+                <select value={workStyleFilter} onChange={e=>setWorkStyleFilter(e.target.value as WorkStyle|'All')} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="All">All work styles</option>{[...new Set(jobs.map(j=>j.workStyle))].sort().map(w=><option key={w}>{w}</option>)}</select>
+                {(searchQuery||industryFilter!=='All'||workStyleFilter!=='All')&&<button onClick={()=>{setSearchQuery('');setIndustryFilter('All');setWorkStyleFilter('All')}} className="text-xs underline">Clear</button>}
+              </div>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-xl border border-[#dce2ec] glass-monolith px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#5b6475]">
+                  <span className="font-semibold text-[#0b0f17] tracking-tight">Workflow:</span>
+                  <span>01. Fetch / Drop</span>
+                  <ArrowRight className="w-3 h-3 text-slate-400" />
+                  <span>02. Hover Fit</span>
+                  <ArrowRight className="w-3 h-3 text-slate-400" />
+                  <span>03. Lock Schedule</span>
+                  <ArrowRight className="w-3 h-3 text-slate-400" />
+                  <span>04. Map LinkedIn</span>
+                  <ArrowRight className="w-3 h-3 text-slate-400" />
+                  <span>05. Drag Stage</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-mono">
+                  {industryLegendList.map((ind, idx) => (
+                    <React.Fragment key={ind.industry}>
+                      {idx > 0 && <span className="text-slate-300" aria-hidden="true">/</span>}
+                      <span className={`font-medium ${ind.textClass}`}>{ind.shortLabel}</span>
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 xl:grid-cols-4">
+                {STAGES.map((stage) => {
+                  const stageJobs = filteredJobs.filter((j) => j.stage === stage.id);
+                  const isOver = activeOverStage === stage.id;
+
+                  return (
+                    <section
+                      key={stage.id}
+                      onDragOver={(e) => handleStageDragOver(e, stage.id)}
+                      onDrop={(e) => handleStageDrop(e, stage.id)}
+                      className="flex min-w-0 flex-col"
+                    >
+                      <div className="flex items-center justify-between pb-2">
+                        <h2 className="label-mono text-[#5b6475] font-semibold tracking-[0.14em]">
+                          {stage.label}
+                        </h2>
+                        <span className="font-mono text-[10.5px] tabular-nums text-[#5b6475]">
+                          {stageJobs.length}
+                        </span>
+                      </div>
+
+                      <div className="h-px bg-[#dce2ec]" />
+
+                      <div
+                        className={`min-h-[300px] flex-1 space-y-3 rounded-xl pt-3 transition-colors duration-150 ${
+                          isOver ? 'bg-blue-50/70 ring-2 ring-blue-500/25 px-1.5' : ''
+                        }`}
+                      >
+                        {stageJobs.length === 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewJobStage(stage.id);
+                              setIsNewJobOpen(true);
+                            }}
+                            className="w-full rounded-xl border border-dashed border-[#dce2ec] bg-white/40 p-6 text-center text-xs text-[#5b6475] hover:border-blue-400 hover:bg-white/75 hover:text-[#0b0f17] transition-all flex flex-col items-center justify-center min-h-[140px]"
+                          >
+                            <span className="font-mono text-[10px] uppercase tracking-wider">
+                              Drop role here or click to add
+                            </span>
+                          </button>
+                        ) : (
+                          stageJobs.map((job) => {
+                            const assessment = assessments[job.id];
+                            if (!assessment) return null;
+                            const matchingCount = (connectionsByJobId[job.id] || []).length;
+                            return (
+                              <JobCard
+                                key={job.id}
+                                job={job}
+                                assessment={assessment}
+                                matchingConnectionsCount={matchingCount}
+                                onSelect={handleSelectJob}
+                                onRemove={handleRemoveJob}
+                                onDragStart={handleDragStart}
+                                onDragEnd={handleDragEnd}
+                              />
+                            );
+                          })
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+
+          {activeTab === 'opportunities' && (
+            <motion.div key="opportunities" initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} transition={{duration:0.12}}>
+              <OpportunitiesView
+                opportunities={opportunities}
+                profile={profile}
+                onAddOpportunity={handleAddOpportunity}
+                onUpdateOpportunity={handleUpdateOpportunity}
+                onDeleteOpportunity={handleDeleteOpportunity}
+                onScheduleOpportunity={handleScheduleOpportunity}
+                onUnscheduleOpportunity={handleUnscheduleOpportunity}
+                openOpportunityId={opportunityToOpenId}
+                onClearOpenOpportunity={handleClearOpenOpportunity}
+              />
+            </motion.div>
+          )}
+
+          {activeTab === 'schedule' && (
+            <motion.div
+              key="schedule"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <ScheduleView
+                scheduledJobs={scheduledJobs}
+                unscheduledShortlistJobs={unscheduledShortlistJobs}
+                scheduledOpportunities={scheduledOpportunities}
+                unscheduledOpportunities={unscheduledOpportunities}
+                assessments={assessments}
+                onSelectJob={(j) => setSelectedJobIdForDetail(j.id)}
+                onScheduleJob={(j) => setSelectedJobIdForSchedule(j.id)}
+                onUnscheduleJob={handleUnscheduleJob}
+                onMarkApplied={(jobId) => handleStageChange(jobId, 'applied')}
+                onGoToCanvas={() => setActiveTab('canvas')}
+                onDropJob={handleScheduleDrop}
+                onSelectOpportunity={(o) => { setOpportunityToOpenId(o.id); setActiveTab('opportunities'); }}
+                onScheduleOpportunity={(o) => setSelectedOpportunityIdForSchedule(o.id)}
+                onUnscheduleOpportunity={handleUnscheduleOpportunity}
+              />
+            </motion.div>
+          )}
+
+          {activeTab === 'network' && (
+            <motion.div
+              key="network"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <LinkedInNetworkView
+                connections={connections}
+                jobs={jobs}
+                prefillDraft={networkPrefill}
+                onClearPrefill={() => setNetworkPrefill(null)}
+                onAddConnection={handleAddConnection}
+                onUpdateStatus={handleUpdateConnectionStatus}
+                onUpdateAction={handleUpdateConnectionAction}
+                onUpdateNotes={handleUpdateConnectionNotes}
+                onUpdateBrief={handleUpdateConnectionBrief}
+                onDeleteConnection={handleDeleteConnection}
+                onSelectJob={(j) => setSelectedJobIdForDetail(j.id)}
+              />
+            </motion.div>
+          )}
+
+          {activeTab === 'artifacts' && (
+            <motion.div key="artifacts" initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-4}} transition={{duration:0.12}}>
+              <ArtifactsView jobs={jobs} profile={profile} onSelectJob={j=>setSelectedJobIdForDetail(j.id)}/>
+            </motion.div>
+          )}
+
+          {activeTab === 'dashboard' && (
+            <motion.div
+              key="dashboard"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <ImpactDashboard
+                jobs={jobs}
+                connections={connections}
+                assessments={assessments}
+                profile={profile}
+                onNavigateToSchedule={() => setActiveTab('schedule')}
+                onNavigateToNetwork={() => setActiveTab('network')}
+                onSelectJob={(j) => setSelectedJobIdForDetail(j.id)}
+              />
+            </motion.div>
+          )}
+
+          {activeTab === 'profile' && (
+            <motion.div
+              key="profile"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <ProfileVaultView
+                profile={profile}
+                jobs={jobs}
+                connections={connections}
+                opportunities={opportunities}
+                assessments={assessments}
+                onOpenCalibration={() => setIsAssessmentOpen(true)}
+                onImportCvProfile={handleImportCvProfile}
+                onImportVault={handleImportVault}
+                onResetWorkspace={handleResetWorkspace}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      <FloatingDock
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        canvasCount={jobs.length}
+        scheduledCount={scheduledJobs.length + scheduledOpportunities.length}
+        networkCount={connections.length}
+        onDropJob={handleScheduleDrop}
+      />
+
+      {isDraggingFileOver && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#f4f6f9]/90 px-6 backdrop-blur-md">
+          <div className="rounded-2xl border border-dashed border-blue-500/50 bg-white/95 px-10 py-9 text-center shadow-xl">
+            <p className="text-[16px] font-semibold text-[#0b0f17]">Drop Job Description File</p>
+            <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5b6475]">
+              .txt · .md · .html — parses role, industry, comp & skills automatically
+            </p>
+          </div>
+        </div>
+      )}
+
+      <JobDetailModal
+        job={selectedJobForDetail}
+        assessment={selectedJobForDetail ? assessments[selectedJobForDetail.id] : undefined}
+        profile={profile}
+        onUpdateClarification={handleJobClarification}
+        matchingConnections={
+          selectedJobForDetail ? connectionsByJobId[selectedJobForDetail.id] || [] : []
+        }
+        onClose={() => setSelectedJobIdForDetail(null)}
+        onScheduleClick={(job) => {
+          setSelectedJobIdForDetail(null);
+          setSelectedJobIdForSchedule(job.id);
+        }}
+        onUnschedule={handleUnscheduleJob}
+        onStageChange={handleStageChange}
+        onSaveLinks={handleSaveJobLinks}
+        onGoToNetwork={() => setActiveTab('network')}
+        onQuickAddConnection={handleQuickAddConnection}
+      />
+
+      <ScheduleModal
+        job={selectedJobForSchedule}
+        onClose={() => setSelectedJobIdForSchedule(null)}
+        onConfirmSchedule={handleConfirmSchedule}
+      />
+
+      <OpportunityScheduleModal
+        opportunity={selectedOpportunityForSchedule}
+        onClose={() => setSelectedOpportunityIdForSchedule(null)}
+        onConfirm={handleConfirmOpportunitySchedule}
+      />
+
+      <AssessmentModal
+        currentProfile={profile}
+        isOpen={isAssessmentOpen}
+        onClose={() => setIsAssessmentOpen(false)}
+        onSaveProfile={(updatedProfile) => {
+          setProfile(updatedProfile);
+          showToast('Career DNA saved & all fit scores recomputed.');
+        }}
+      />
+
+      <AddJobModal
+        isOpen={isNewJobOpen}
+        defaultStage={newJobStage}
+        onClose={() => setIsNewJobOpen(false)}
+        onAddJob={handleAddJob}
+      />
+    </div>
+  );
+}
+
+export default function HomePage() {
+  const isClient = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false
+  );
+
+  if (!isClient) {
+    return (
+      <div className="min-h-screen bg-[#f4f6f9] flex items-center justify-center">
+        <div className="font-mono text-xs text-[#5b6475]">Loading LetsJob workspace...</div>
+      </div>
+    );
+  }
+
+  return <WorkspaceClient />;
+}
