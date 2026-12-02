@@ -554,8 +554,8 @@ function evidenceStrength(signal: string, profile: UserProfileAssessment, jobId?
   const supplementalMatches = getSupplementalExperienceEntries(profile).filter(item => containsEvidencePhrase(item.text, signal));
   const supplementalExperience: SignalEvidence | null = supplementalMatches.length ? (() => {
     const combined = supplementalMatches.map(item => item.text).join(' ');
-    const hasAction = /\\b(led|built|managed|analysed|analyzed|delivered|increased|reduced|improved|launched|created|supported|coordinated|implemented|prepared|designed|executed|researched|evaluated|presented|trained|mentored|published|won|awarded|volunteered|organized|organised)\\b/i.test(combined);
-    const hasMetric = /(?:\\b\\d+(?:\\.\\d+)?\\s*(?:%|k|m|million|thousand|hours?|days?|weeks?|months?|years?|clients?|users?|projects?|accounts?|people)\\b|[$৳€£]\\s*\\d)/i.test(combined);
+    const hasAction = /\b(led|built|managed|analysed|analyzed|delivered|increased|reduced|improved|launched|created|supported|coordinated|implemented|prepared|designed|executed|researched|evaluated|presented|trained|mentored|published|won|awarded|volunteered|organized|organised)\b/i.test(combined);
+    const hasMetric = /(?:\b\d+(?:\.\d+)?\s*(?:%|k|m|million|thousand|hours?|days?|weeks?|months?|years?|clients?|users?|projects?|accounts?|people)\b|[$৳€£]\s*\d)/i.test(combined);
     const categories = unique(supplementalMatches.map(item => item.category));
     return { score: Math.min(64, 43 + (hasAction ? 7 : 0) + (hasMetric ? 8 : 0) + Math.min(2, supplementalMatches.length - 1) * 2), source: 'Transferable experience', label: `Related evidence in ${categories.join(', ')}. This can support capability context, but does not establish equivalent paid-work scope or employment tenure.` };
   })() : null;
@@ -1203,7 +1203,7 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
     }
   }
 
-  const explicitStage = /\\b(startup|start-up|seed[- ]stage|pre[- ]seed|series [a-f]|growth[- ]stage|scale[- ]up|small business|enterprise|public company|nonprofit|non-profit)\\b/i.test(text);
+  const explicitStage = /\b(startup|start-up|seed[- ]stage|pre[- ]seed|series [a-f]|growth[- ]stage|scale[- ]up|small business|enterprise|public company|nonprofit|non-profit)\b/i.test(text);
   if (profile.preferredCompanyStages?.length) {
     if (!explicitStage) gaps.push('The employer stage or company scale is not explicit in the posting.');
     else {
@@ -1214,7 +1214,7 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   }
 
   if (profile.preferredTeamEnvironments?.length) {
-    const explicitTeamSignal = /\\b(cross[- ]functional|distributed team|remote team|small team|lean team|large team|global team|independent work|collaborative team|close collaboration|matrixed team)\\b/i.test(text);
+    const explicitTeamSignal = /\b(cross[- ]functional|distributed team|remote team|small team|lean team|large team|global team|independent work|collaborative team|close collaboration|matrixed team)\b/i.test(text);
     if (!explicitTeamSignal) gaps.push('Team environment is not described clearly enough to compare with your preference.');
     else {
       const matched = profile.preferredTeamEnvironments.some(value => containsEvidencePhrase(text, value));
@@ -1225,10 +1225,10 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
 
   const travelPreference = profile.travelPreference;
   if (travelPreference && travelPreference !== 'Not specified' && travelPreference !== 'Flexible') {
-    const noTravel = /\\b(no travel|no travel required|travel is not required|without travel)\\b/i.test(text);
-    const occasionalTravel = /\\b(occasional travel|travel occasionally|up to 10% travel|up to 15% travel)\\b/i.test(text);
-    const regularTravel = /\\b(regular travel|frequent travel|travel up to 25%|travel up to 50%|extensive travel|extensive travelling)\\b/i.test(text);
-    const hasTravelSignal = noTravel || occasionalTravel || regularTravel || /\\btravel required|travel up to \\d+%\\b/i.test(text);
+    const noTravel = /\b(no travel|no travel required|travel is not required|without travel)\b/i.test(text);
+    const occasionalTravel = /\b(occasional travel|travel occasionally|up to 10% travel|up to 15% travel)\b/i.test(text);
+    const regularTravel = /\b(regular travel|frequent travel|travel up to 25%|travel up to 50%|extensive travel|extensive travelling)\b/i.test(text);
+    const hasTravelSignal = noTravel || occasionalTravel || regularTravel || /\btravel required|travel up to \d+%\b/i.test(text);
     if (!hasTravelSignal) gaps.push('Travel expectations are not explicit in the posting.');
     else {
       const match = travelPreference === 'No travel' ? (noTravel ? 95 : 15)
@@ -1241,8 +1241,8 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   }
 
   if (profile.managementPreference && profile.managementPreference !== 'Not specified' && profile.managementPreference !== 'Either') {
-    const peopleManagement = /\\b(manage a team|manage direct reports|people manager|direct reports|lead a team|team management|supervise staff)\\b/i.test(text);
-    const individualContributor = /\\b(individual contributor|no direct reports|without people management|non[- ]managerial|individual ownership)\\b/i.test(text);
+    const peopleManagement = /\b(manage a team|manage direct reports|people manager|direct reports|lead a team|team management|supervise staff)\b/i.test(text);
+    const individualContributor = /\b(individual contributor|no direct reports|without people management|non[- ]managerial|individual ownership)\b/i.test(text);
     if (peopleManagement || individualContributor) {
       const matched = profile.managementPreference === 'People manager' ? peopleManagement : individualContributor;
       scores.push(matched ? 95 : 18);
@@ -1251,8 +1251,8 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   }
 
   if (profile.pressurePreference && profile.pressurePreference !== 'Not specified') {
-    const predictable = /\\b(predictable|structured routine|stable schedule|standard business hours|steady workload)\\b/i.test(text);
-    const fast = /\\b(fast[- ]paced|high[- ]pressure|high pressure|rapidly changing|demanding deadlines|work under pressure)\\b/i.test(text);
+    const predictable = /\b(predictable|structured routine|stable schedule|standard business hours|steady workload)\b/i.test(text);
+    const fast = /\b(fast[- ]paced|high[- ]pressure|high pressure|rapidly changing|demanding deadlines|work under pressure)\b/i.test(text);
     if (predictable || fast) {
       const match = profile.pressurePreference === 'Predictable' ? (predictable ? 95 : 18)
         : profile.pressurePreference === 'Fast-paced' || profile.pressurePreference === 'High-pressure acceptable' ? (fast ? 95 : 70)
@@ -1263,7 +1263,7 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   }
 
   if (profile.shiftPreference?.length) {
-    const explicitShift = /\\b(day shift|night shift|evening shift|overnight|rotating shift|rotational shift|flexible hours|standard hours|weekend shift)\\b/i.test(text);
+    const explicitShift = /\b(day shift|night shift|evening shift|overnight|rotating shift|rotational shift|flexible hours|standard hours|weekend shift)\b/i.test(text);
     if (!explicitShift) gaps.push('Shift or working-hour expectations are not explicit in the posting.');
     else {
       const matched = profile.shiftPreference.some(value => containsEvidencePhrase(text, value));
