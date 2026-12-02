@@ -47,8 +47,18 @@ export const DEFAULT_USER_PROFILE: UserProfileAssessment = {
   experienceEvidence: 'Not stated', currentSeniority: 'Not specified', primarySkills: [], secondarySkills: [],
   shippedProjectsCount: 0, notableProjects: [], visaStatus: 'Not specified',
   preferredWorkType: 'Not specified', riskTolerance: 'Not specified',
-  minSalaryExpectation: 0, weeklyPreparationHours: 0, salaryCurrency: 'Not specified', salaryPayPeriod: 'Not stated',
-  workExperience: '', cvSummary: ''
+  // Initial decision settings reflect the user's stated search constraints.
+  // They remain editable and do not fabricate skills, work history or authorization.
+  minSalaryExpectation: 40000, weeklyPreparationHours: 0, salaryCurrency: 'BDT', salaryPayPeriod: 'Monthly',
+  workExperience: '', cvSummary: '',
+  profileLocation: 'Dhaka, Bangladesh',
+  preferredLocations: ['Dhaka, Bangladesh'],
+  preferredWorkStyles: ['Remote', 'Hybrid', 'On-site'],
+  personalWorkPriorities: ['Quick hiring / immediate start', 'Meaningful impact', 'Compensation growth', 'Work-life boundaries', 'Autonomy'],
+  excludedRoleKeywords: ['commission-only', 'cold calling', 'pure outbound sales'],
+  pressurePreference: 'Predictable',
+  shiftPreference: ['Standard business hours', 'Flexible hours', 'Evening shift', 'Night shift'],
+  relocationPreference: 'Conditional'
 };
 
 export function createDefaultChecklist(job: Partial<Job>): PrepChecklist {
@@ -297,6 +307,15 @@ export function validateVaultBackup(raw: unknown): VaultBackupPayload | null {
 
 const normalizeSignal = (value: string) => value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** A remote label is not proof of worldwide eligibility. */
+function hasWorldwideRemoteScope(job: Job): boolean {
+  const source = normalizeSignal([
+    job.location || '', job.description || '',
+    ...(job.requirements || []), ...(job.responsibilities || []), ...(job.perks || [])
+  ].join(' '));
+  return /\b(remote worldwide|worldwide remote|global remote|remote globally|work from anywhere|anywhere in the world|remote from any country|open to candidates from any country|open to applicants from any country|open to international applicants)\b/.test(source);
+}
+
 export function jobClarificationKey(category: JobClarificationCategory, value: string): string {
   return `${category.toLowerCase()}:${normalizeSignal(value)}`;
 }
@@ -374,7 +393,16 @@ export function getJobClarificationQuestions(job: Job, profile: UserProfileAsses
     });
   }
   const country = countryFromLocation(job.location || '');
-  if (country && !(profile.workAuthorizationCountries || []).some(value => normalizeSignal(value) === normalizeSignal(country))) {
+  const profileCountry = countryFromLocation(profile.profileLocation || '') || 'your current country';
+  if (country && job.workStyle === 'Remote' && !hasWorldwideRemoteScope(job) && profileCountry !== country) {
+    add({
+      key: jobClarificationKey('Eligibility', `remote work from ${profileCountry}`),
+      category: 'Eligibility',
+      label: `Remote-country eligibility · ${profileCountry}`,
+      prompt: `The posting is marked remote but is associated with ${country}. Does the employer explicitly accept employees or contractors working remotely from ${profileCountry}? Check the posting or ask the recruiter; “remote” alone does not mean worldwide.`,
+      required: true
+    });
+  } else if (country && !(profile.workAuthorizationCountries || []).some(value => normalizeSignal(value) === normalizeSignal(country))) {
     add({ key: jobClarificationKey('Eligibility', `authorization ${country}`), category: 'Eligibility', label: `Work authorization · ${country}`, prompt: `Are you currently legally authorized to work in ${country} for this role, without assuming sponsorship?`, required: true });
   }
   if (job.workStyle !== 'Not stated' && profile.preferredWorkType === 'Not specified' && !(profile.preferredWorkStyles || []).includes(job.workStyle)) {
@@ -479,6 +507,27 @@ function containsEvidencePhrase(source: string, phrase: string): boolean {
   return phraseCandidates(phrase).some(candidate => {
     const needle = normalizeSignal(candidate);
     return Boolean(needle && haystack.includes(` ${needle} `));
+  });
+}
+
+/** Detects an active occurrence of a user's exclusion term, ignoring clear negations in the posting. */
+function containsActivePreferencePhrase(source: string, phrase: string): boolean {
+  const haystack = ` ${normalizeSignal(source)} `;
+  return phraseCandidates(phrase).some(candidate => {
+    const needle = normalizeSignal(candidate);
+    if (!needle) return false;
+    const token = ` ${needle} `;
+    let from = 0;
+    while (true) {
+      const index = haystack.indexOf(token, from);
+      if (index < 0) return false;
+      const before = haystack.slice(Math.max(0, index - 90), index).trim();
+      const after = haystack.slice(index + token.length, index + token.length + 90).trim();
+      const negatedBefore = /\b(?:no|not|never|without|avoid|avoids|avoiding|does not|doesnt|is not|isnt|not required|not expected|not part of|not involve|not include|not a)\b(?:\s+\w+){0,5}$/.test(before);
+      const negatedAfter = /^(?:(?:\w+\s+){0,4})(?:is not|are not|was not|were not|isnt|arent|not required|not expected|not offered|not included|not part of|does not|doesnt|will not|wont)\b/.test(after);
+      if (!negatedBefore && !negatedAfter) return true;
+      from = index + token.length;
+    }
   });
 }
 
@@ -981,10 +1030,14 @@ export function assessJob(job: Job, profile: UserProfileAssessment, matchingConn
   // Coverage describes how much of the ten-factor model could be rated; it is not a fit score.
   const evidenceCoverage = Math.round((factorAssessment.ratedFactorCount / factorAssessment.totalFactors) * 100);
   const evidenceConfidence: JobAssessmentResult['evidenceConfidence'] = factorAssessment.confidence;
+  const careerAlignmentGaps = factorAssessment.factors.find(factor => factor.id === 'careerAlignment')?.gaps || [];
+  const hardPreferenceConflicts = careerAlignmentGaps.filter(gap => /Matches an excluded (role|industry) preference:/i.test(gap));
+  const hasHardPreferenceConflict = hardPreferenceConflicts.length > 0;
   const decisionRationale = [
     `Role alignment: ${factorAssessment.overallRating === null ? 'not rated' : `${factorAssessment.overallRating}/10 · ${factorAssessment.overallLabel.toLowerCase()}`}.`,
     `${factorAssessment.ratedFactorCount} of ${factorAssessment.totalFactors} factors have evidence; ${factorAssessment.weightedFactorCount ?? factorAssessment.ratedFactorCount} enabled factors contribute to the overall rating. Evidence confidence is ${factorAssessment.confidence.toLowerCase()}.`,
     `Eligibility: ${factorAssessment.eligibility.status.toLowerCase()}.`,
+    ...hardPreferenceConflicts.slice(0, 2).map(item => `Hard preference conflict: ${item}`),
     ...factorAssessment.strengths.slice(0, 2).map(item => `Evidence strength: ${item}`),
     ...factorAssessment.priorityGaps.slice(0, 2).map(item => `Priority gap: ${item}`),
     ...(matchingConnectionsCount > 0 ? [`${matchingConnectionsCount} saved contact(s) share the employer name; relationship strength still needs verification.`] : [])
@@ -992,16 +1045,18 @@ export function assessJob(job: Job, profile: UserProfileAssessment, matchingConn
   const hasTransferableEvidence = skillFit.evidenceDetails?.some(item => item.match === 'Transferable');
   const nextActions = unique([
     ...factorAssessment.nextActions,
+    ...(hardPreferenceConflicts.length ? ['Do not prioritize this posting unless the conflicting requirement is confirmed to be absent or the profile exclusion is intentionally changed.'] : []),
     ...(hasTransferableEvidence ? ['Translate adjacent experience into this role only where the underlying work is genuinely equivalent; do not relabel adjacent skills as direct experience.'] : []),
+    ...(factorAssessment.eligibility.status === 'Needs verification' ? ['Confirm the unresolved work-location or authorization condition before investing heavily or applying.'] : []),
     ...(factorAssessment.confidence === 'Low' || factorAssessment.confidence === 'Insufficient' ? ['Improve the evidence base before relying on this assessment: add work history, achievements, education and job-specific requirements.'] : []),
-    ...((factorAssessment.overallRating || 0) >= 8 && factorAssessment.eligibility.status !== 'Potential blocker' ? ['Prioritize a tailored application. Lead with the strongest directly evidenced work or project example, not a generic skills list.'] : [])
+    ...((factorAssessment.overallRating || 0) >= 8 && factorAssessment.eligibility.status !== 'Potential blocker' && factorAssessment.eligibility.status !== 'Needs verification' && !hasHardPreferenceConflict ? ['Prioritize a tailored application. Lead with the strongest directly evidenced work or project example, not a generic skills list.'] : [])
   ]);
   if (!nextActions.length) nextActions.push('Review the source posting and confirm that the extracted requirements accurately represent the employer’s actual screening criteria.');
   let decisionLabel: JobAssessmentResult['decisionLabel'] = 'Selective opportunity';
   const rating = factorAssessment.overallRating;
-  if (rating === null) decisionLabel = 'Insufficient evidence';
-  else if (factorAssessment.eligibility.status === 'Potential blocker') decisionLabel = 'High practical friction';
-  else if (factorAssessment.confidence === 'Insufficient' || factorAssessment.confidence === 'Low') decisionLabel = 'Validate before prioritizing';
+  if (hasHardPreferenceConflict || factorAssessment.eligibility.status === 'Potential blocker') decisionLabel = 'High practical friction';
+  else if (factorAssessment.eligibility.status === 'Needs verification' || factorAssessment.confidence === 'Insufficient' || factorAssessment.confidence === 'Low') decisionLabel = rating === null ? 'Insufficient evidence' : 'Validate before prioritizing';
+  else if (rating === null) decisionLabel = 'Insufficient evidence';
   else if (rating <= 4) decisionLabel = 'Build capability evidence first';
   else if (rating >= 8) decisionLabel = 'Priority application';
   else if (rating >= 6) decisionLabel = 'Credible stretch';
@@ -1098,12 +1153,13 @@ function assessEligibility(job: Job, profile: UserProfileAssessment): JobEligibi
   const nationality = normalizeSignal(profile.nationality || '');
   const profileCountry = countryFromLocation(profile.profileLocation || '');
   const isRemote = job.workStyle === 'Remote' || /\b(remote|worldwide|global remote|work from anywhere)\b/i.test(job.location || '');
+  const worldwideRemote = hasWorldwideRemoteScope(job);
   const locationText = normalizeSignal(`${job.location} ${job.description} ${(job.requirements || []).join(' ')}`);
   const explicitCountryRestriction = /\b(us only|united states only|bangladesh only|must be based in the (united states|uk|canada|bangladesh)|based in (the )?(united states|uk|canada|bangladesh) only|citizens only|citizenship required|permanent residents only|must be a (citizen|national) of)\b/.test(locationText);
 
-  if (jobCountry && candidateCountries.length) {
+  if (jobCountry && candidateCountries.length && !isRemote) {
     const authorized = candidateCountries.includes(jobCountry) || candidateCountries.some(country => country === 'global' || country === 'worldwide');
-    if (!authorized && job.visaSponsorship === 'Not Sponsored' && !isRemote) {
+    if (!authorized && job.visaSponsorship === 'Not Sponsored') {
       blockers.push(`The role is based in ${jobCountry}, your saved work-authorization countries do not include it, and the posting says sponsorship is not available.`);
     } else if (!authorized && (job.visaSponsorship === 'Available' || job.visaSponsorship === 'Transfers Only')) {
       uncertainties.push(`Confirm that the employer's ${job.visaSponsorship.toLowerCase()} policy covers your specific visa route for ${jobCountry}.`);
@@ -1112,6 +1168,11 @@ function assessEligibility(job: Job, profile: UserProfileAssessment): JobEligibi
     }
   } else if (jobCountry && !candidateCountries.length && !isRemote) {
     uncertainties.push(`Confirm whether you already have, or can obtain, work authorization for ${jobCountry}. Residence and nationality do not establish work authorization.`);
+  }
+
+  if (isRemote && jobCountry && !worldwideRemote && (!profileCountry || profileCountry !== jobCountry)) {
+    const candidateLocation = profileCountry || 'your current country';
+    uncertainties.push(`The role is labelled remote but is associated with ${jobCountry}. The posting does not confirm that someone working from ${candidateLocation} is accepted. Remote does not automatically mean worldwide; verify the employer's permitted work countries.`);
   }
 
   if (explicitCountryRestriction && !jobCountry) {
@@ -1124,19 +1185,7 @@ function assessEligibility(job: Job, profile: UserProfileAssessment): JobEligibi
     }
   }
 
-  let styleRating: number | null = null;
-  if (job.workStyle !== 'Not stated' && profile.preferredWorkType !== 'Not specified') {
-    styleRating = profile.preferredWorkType === 'Remote Only'
-      ? job.workStyle === 'Remote' ? 95 : job.workStyle === 'Hybrid' ? 38 : 12
-      : profile.preferredWorkType === 'Hybrid Flexible'
-        ? job.workStyle === 'Hybrid' ? 98 : job.workStyle === 'Remote' ? 88 : 64
-        : job.workStyle === 'On-site' ? 98 : job.workStyle === 'Hybrid' ? 88 : 78;
-  }
-
   if (job.workStyle === 'Not stated') uncertainties.push('The posting does not clearly state remote, hybrid or on-site arrangements.');
-  if (jobCountry && isRemote && /\b(remote|worldwide|global)\b/i.test(job.location) && !/\b(worldwide|global|anywhere|international)\b/i.test(locationText)) {
-    uncertainties.push('The role is labelled remote, but eligible countries are not explicit. Confirm that Bangladesh or your country is accepted.');
-  }
   if (job.visaSponsorship === 'Not stated' && jobCountry && !isRemote) uncertainties.push('Visa sponsorship policy is not stated.');
 
   const confirmedCountryMatch = Boolean(jobCountry && candidateCountries.some(country => country === jobCountry || country === 'global' || country === 'worldwide'));
@@ -1198,8 +1247,18 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
         const preferred = normalizeSignal(value);
         return preferred && (preferred === location || location.includes(preferred) || preferred.includes(location));
       });
-      scores.push(matched ? 95 : (job.workStyle === 'Remote' && /worldwide|global|anywhere/i.test(job.location) ? 95 : 18));
-      evidence.push(`Location preference: ${matched ? 'matches' : 'does not match'} the posting location (${job.location}).`);
+      if (matched) {
+        scores.push(95);
+        evidence.push(`Location preference: matches the posting location (${job.location}).`);
+      } else if (job.workStyle === 'Remote' && !hasWorldwideRemoteScope(job)) {
+        gaps.push(`The role is remote, but the posting does not confirm whether your preferred location can be used as the work location (${job.location}). Verify permitted countries rather than treating the location as a mismatch.`);
+      } else if (job.workStyle === 'Remote' && hasWorldwideRemoteScope(job)) {
+        scores.push(95);
+        evidence.push('Location preference: the posting explicitly permits worldwide remote work.');
+      } else {
+        scores.push(18);
+        evidence.push(`Location preference: conflicts with the stated posting location (${job.location}).`);
+      }
     }
   }
 
@@ -1304,11 +1363,40 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   }
 
   if (profile.personalWorkPriorities?.length) {
-    const matches = profile.personalWorkPriorities.filter(value => value.trim() && containsEvidencePhrase(text, value));
-    if (matches.length) {
-      scores.push(90);
-      evidence.push(`Explicit posting references align with priorities: ${matches.join(', ')}.`);
-    } else gaps.push('The posting does not explicitly address the personal work priorities selected in your profile.');
+    const priorityAliases: Record<string, string[]> = {
+      'quick hiring immediate start': ['immediate start', 'start immediately', 'urgent hiring', 'quick hiring', 'fast recruitment process', 'rapid hiring process', 'join immediately', 'immediate joining'],
+      'reliable base salary': ['base salary', 'fixed salary', 'fixed monthly pay', 'guaranteed salary', 'fixed compensation'],
+      'compensation growth': ['compensation growth', 'salary progression', 'pay progression', 'salary review', 'annual salary review', 'merit increase', 'performance bonus', 'bonus structure'],
+      'learning and development': ['learning and development', 'professional development', 'career development', 'training budget', 'mentorship', 'coaching', 'upskilling'],
+      'career stability': ['career stability', 'long term position', 'permanent position', 'job security', 'stable employment'],
+      'autonomy': ['autonomy', 'independent ownership', 'work independently', 'own workstream', 'decision making authority'],
+      'meaningful impact': ['meaningful impact', 'social impact', 'community impact', 'mission driven', 'public impact', 'measurable impact'],
+      'leadership opportunities': ['leadership opportunities', 'leadership development', 'lead a team', 'team lead opportunity'],
+      'international exposure': ['international exposure', 'cross border work', 'global team', 'international clients', 'regional projects'],
+      'work life boundaries': ['work life balance', 'predictable schedule', 'standard business hours', 'reasonable working hours', 'flexible hours', 'clear working hours'],
+      'creative problem solving': ['creative problem solving', 'complex problem solving', 'strategic problem solving', 'analytical problem solving'],
+      'intellectual variety': ['intellectual variety', 'varied responsibilities', 'variety of projects', 'diverse projects'],
+      'clear progression': ['clear progression', 'career progression', 'promotion opportunities', 'defined career path', 'progression framework'],
+      'ownership of outcomes': ['ownership of outcomes', 'end to end ownership', 'accountability for outcomes', 'own outcomes']
+    };
+    const matchedPriorities = profile.personalWorkPriorities
+      .map((value, index) => {
+        const aliases = priorityAliases[normalizeSignal(value)] || [value];
+        const matched = aliases.some(alias => containsEvidencePhrase(text, alias));
+        return { value, index, matched, score: Math.max(55, 95 - index * 10), weight: 1 / (index + 1) };
+      });
+    const supportedPriorities = matchedPriorities.filter(item => item.matched);
+    const unsupportedPriorities = matchedPriorities.filter(item => !item.matched);
+    if (supportedPriorities.length) {
+      const weighted = supportedPriorities.reduce((sum, item) => sum + item.score * item.weight, 0);
+      const totalWeight = supportedPriorities.reduce((sum, item) => sum + item.weight, 0);
+      const score = Math.round(weighted / totalWeight);
+      scores.push(score);
+      evidence.push(`Ranked priorities explicitly supported by the posting: ${supportedPriorities.map(item => `${item.value} (rank #${item.index + 1})`).join(', ')}. Higher-ranked priorities carry more influence.`);
+    }
+    if (unsupportedPriorities.length) {
+      gaps.push(`The posting does not explicitly address these ranked priorities: ${unsupportedPriorities.map(item => `${item.value} (#${item.index + 1})`).join(', ')}. Unstated details remain unknown, not mismatches.`);
+    }
   }
 
   if (profile.relocationPreference && profile.relocationPreference !== 'Not specified') {
@@ -1407,6 +1495,27 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
 
   let eligibility = assessEligibility(job, profile);
   const country = countryFromLocation(job.location || '');
+  const currentCountry = countryFromLocation(profile.profileLocation || '') || 'your current country';
+  const remoteScopeQuestionKey = country && job.workStyle === 'Remote' && !hasWorldwideRemoteScope(job)
+    ? jobClarificationKey('Eligibility', `remote work from ${currentCountry}`)
+    : null;
+  const remoteScopeAnswer = remoteScopeQuestionKey ? clarificationFor(profile, job.id, remoteScopeQuestionKey) : null;
+  if (remoteScopeAnswer === 'Yes') {
+    const remaining = eligibility.uncertainties.filter(item => !/remote.*(country|location)|remote does not automatically mean worldwide/i.test(item));
+    eligibility = {
+      status: eligibility.blockers.length ? 'Potential blocker' : remaining.length ? 'Needs verification' : 'No explicit restriction found',
+      blockers: eligibility.blockers,
+      uncertainties: remaining,
+      explanation: 'You self-confirmed that the employer accepts remote work from your recorded location. This is not an employer verification or a legal work-authorization check.'
+    };
+  } else if (remoteScopeAnswer === 'No') {
+    eligibility = {
+      status: 'Potential blocker',
+      blockers: [`The employer does not accept candidates working remotely from ${currentCountry} for this posting, based on your job-specific response.`],
+      uncertainties: eligibility.uncertainties.filter(item => !/remote.*(country|location)|remote does not automatically mean worldwide/i.test(item)),
+      explanation: 'Your job-specific response indicates that the employer’s remote-country policy excludes your location. Confirm with the employer if the source wording is ambiguous.'
+    };
+  }
   const authorizationAnswer = country ? clarificationFor(profile, job.id, jobClarificationKey('Eligibility', `authorization ${country}`)) : null;
   if (authorizationAnswer === 'Yes') eligibility = { status: 'Eligible', blockers: [], uncertainties: [], explanation: `You confirmed that you are authorized to work in ${country} for this specific posting. This is a self-attestation, not a document check.` };
   else if (authorizationAnswer === 'No') eligibility = { status: 'Potential blocker', blockers: [`You confirmed that you are not currently authorized to work in ${country}.`], uncertainties: [], explanation: 'A job-specific self-confirmed restriction is recorded. Check whether the employer offers sponsorship before applying.' };
@@ -1432,8 +1541,15 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   const salaryClarification = clarificationFor(profile, job.id, jobClarificationKey('Compensation', 'posted-range'));
   const salaryScore = salaryFit(job, profile) ?? (salaryClarification === 'Yes' ? 80 : salaryClarification === 'No' ? 15 : null);
   const preferredIndustryMatch = (profile.preferredIndustries || []).some(value => normalizeSignal(value) === normalizeSignal(job.industry) || industryAliases(value).some(term => industryTerms.includes(term)));
-  const excluded = (profile.excludedRoleKeywords || []).filter(value => value.trim() && containsEvidencePhrase(job.title, value));
+  const exclusionSource = [
+    job.title, job.department, job.description,
+    ...(job.requirements || []), ...(job.responsibilities || []), ...(job.perks || []), ...(job.tags || [])
+  ].join(' ');
+  const excluded = (profile.excludedRoleKeywords || []).filter(value =>
+    value.trim() && containsActivePreferencePhrase(exclusionSource, value)
+  );
   const preferenceAlignment = assessExplicitCareerPreferences(job, profile);
+  const hasHardPreferenceConflict = excluded.length > 0 || preferenceAlignment.excludedIndustryMatch;
   const careerInputs = [
     ...(targetScore === null ? [] : [targetScore]),
     ...(salaryScore === null ? [] : [salaryScore]),
@@ -1456,7 +1572,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     { id: 'seniority', rawScore: seniorityScore, support: [profile.currentSeniority !== 'Not specified' ? `Profile level: ${profile.currentSeniority}` : '', job.experienceLevel !== 'Not stated' ? `Posting level: ${job.experienceLevel}` : ''].filter(Boolean), gaps: seniorityScore !== null && seniorityScore < 55 ? ['Compare the role scope with examples of ownership, autonomy and decision-making.'] : [], explanation: seniorityScore === null ? 'Not rated: one or both seniority levels are missing.' : 'Compares the stated career level with the employer’s role level. A title is only a proxy; responsibility scope still matters.' },
     { id: 'transferability', rawScore: transferableScore, support: transferableRows.slice(0, 6).map(item => `${item.signal} supported by adjacent capability (${item.source || 'profile evidence'})`), gaps: transferableRows.length ? ['Translate adjacent experience into the role only when the underlying work is genuinely comparable.'] : [], explanation: transferableScore === null ? 'Not rated: no adjacent-skill relationship was necessary or confidently identified.' : 'Credits adjacent capabilities cautiously. Transferable does not mean identical or already proven at the same depth.' },
     { id: 'workEligibility', rawScore: workEligibilityScore, support: [job.workStyle !== 'Not stated' ? `Posting work model: ${job.workStyle}` : '', profile.preferredWorkType !== 'Not specified' ? `Preferred work model: ${profile.preferredWorkType}` : '', acceptedStyles.includes(job.workStyle) ? `Accepted work style: ${job.workStyle}` : workStyleClarification ? `Job-specific work-style response: ${workStyleClarification}` : '', eligibility.status].filter(Boolean), gaps: [...(workStyleRaw !== null && workStyleRaw < 60 ? ['Advertised work arrangement conflicts with your stated preference; check whether flexibility or exceptions are available.'] : []), ...eligibility.blockers, ...eligibility.uncertainties], explanation: eligibility.explanation },
-    { id: 'careerAlignment', rawScore: careerScore, support: [targetScore !== null ? `Target direction compared with ${job.title}` : '', salaryScore !== null ? 'Salary floor compared using matching currency and pay period' : '', preferredIndustryMatch ? `Preferred sector includes ${job.industry}` : '', ...preferenceAlignment.evidence, excluded.length ? `Excluded role terms: ${excluded.join(', ')}` : '', preferenceAlignment.excludedIndustryMatch ? `Excluded industry preference: ${job.industry}` : ''].filter(Boolean), gaps: [...(targetScore === null ? ['Set a target role or role family to assess direction.'] : []), ...(salaryScore === null ? ['Compensation could not be compared because a comparable salary/currency/pay period is missing.'] : []), ...preferenceAlignment.gaps, ...excluded.map(value => `Matches an excluded role preference: ${value}`), ...(preferenceAlignment.excludedIndustryMatch ? [`Matches an excluded industry preference: ${job.industry}`] : [])], explanation: careerScore === null ? 'Not rated: career direction, work preferences and comparable compensation are not sufficiently specified by the profile and posting.' : 'Combines career direction, comparable compensation, preferred sectors and explicit work-life preferences such as employment type, work arrangement, location, company and team environment, travel, management scope, work pace and shifts. Unstated job facts remain unknown, not mismatches. This is a preference signal, not a capability judgement.' }
+    { id: 'careerAlignment', rawScore: careerScore, support: [targetScore !== null ? `Target direction compared with ${job.title}` : '', salaryScore !== null ? 'Salary floor compared using matching currency and pay period' : '', preferredIndustryMatch ? `Preferred sector includes ${job.industry}` : '', ...preferenceAlignment.evidence, excluded.length ? `Excluded role terms found in the posting: ${excluded.join(', ')}` : '', preferenceAlignment.excludedIndustryMatch ? `Excluded industry preference: ${job.industry}` : ''].filter(Boolean), gaps: [...(targetScore === null ? ['Set a target role or role family to assess direction.'] : []), ...(salaryScore === null ? ['Compensation could not be compared because a comparable salary/currency/pay period is missing.'] : []), ...preferenceAlignment.gaps, ...excluded.map(value => `Matches an excluded role preference: ${value}`), ...(preferenceAlignment.excludedIndustryMatch ? [`Matches an excluded industry preference: ${job.industry}`] : [])], explanation: careerScore === null ? 'Not rated: career direction, work preferences and comparable compensation are not sufficiently specified by the profile and posting.' : hasHardPreferenceConflict ? 'A selected exclusion is explicitly present in the job posting. Treat this as a hard practical conflict even if the capability match is strong; do not prioritize unless the wording is confirmed to be irrelevant or incorrect.' : 'Combines career direction, comparable compensation, preferred sectors and explicit work-life preferences such as employment type, work arrangement, location, company and team environment, travel, management scope, work pace, shifts and ranked personal priorities. Unstated job facts remain unknown, not mismatches. This is a preference signal, not a capability judgement.' }
   ];
 
   const weights = { ...DEFAULT_ASSESSMENT_WEIGHTS, ...(profile.assessmentWeights || {}) };
@@ -1489,7 +1605,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   const evidenceCoverageRatio = weightedRated.length / Math.max(1, definitions.length);
   const calibratedRating = rawWeightedRating === null ? null : 5 + (rawWeightedRating - 5) * evidenceCoverageRatio;
   const overallRating = weightedRated.length >= 4 && calibratedRating !== null
-    ? Math.max(1, Math.min(10, Math.round(calibratedRating)))
+    ? Math.max(1, Math.min(hasHardPreferenceConflict ? 3 : 10, Math.round(calibratedRating)))
     : null;
   const profileQuality = profileCompleteness(profile);
   const jobQuality = postingCompleteness(job);
