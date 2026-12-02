@@ -50,6 +50,6 @@ export const PREFERENCE_OPTIONS = {
   employmentTypes: ['Full-time','Part-time','Contract','Internship','Consulting / project-based','Freelance'],
   workStyles: ['Remote','Hybrid','On-site'],
   teamEnvironments: ['Independent ownership','Small cross-functional team','Structured department','Client-facing team','Research-led team','People-management role'],
-  priorities: ['Learning and development','Compensation growth','Career stability','Autonomy','Meaningful impact','Leadership opportunities','International exposure','Work-life boundaries','Creative problem-solving','Intellectual variety','Clear progression','Ownership of outcomes'],
+  priorities: ['Quick hiring / immediate start','Reliable base salary','Learning and development','Compensation growth','Career stability','Autonomy','Meaningful impact','Leadership opportunities','International exposure','Work-life boundaries','Creative problem-solving','Intellectual variety','Clear progression','Ownership of outcomes'],
   shifts: ['Standard business hours','Flexible hours','Evening shift','Night shift','Rotational shift','Weekend availability']
 };
