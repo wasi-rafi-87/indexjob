@@ -145,7 +145,28 @@ function readStoredProfile(): UserProfileAssessment {
     const saved = localStorage.getItem(STORAGE_KEYS.profile);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (parsed && typeof parsed.fullName === 'string') return { ...DEFAULT_USER_PROFILE, ...parsed };
+      if (parsed && typeof parsed.fullName === 'string') {
+        const profile = { ...DEFAULT_USER_PROFILE, ...parsed } as UserProfileAssessment;
+        // Migrate only genuinely unset legacy values. Existing explicit preferences stay untouched.
+        if (!Number.isFinite(parsed.minSalaryExpectation) || parsed.minSalaryExpectation <= 0) profile.minSalaryExpectation = 40000;
+        if (!parsed.salaryCurrency || parsed.salaryCurrency === 'Not specified') profile.salaryCurrency = 'BDT';
+        if (!parsed.salaryPayPeriod || parsed.salaryPayPeriod === 'Not stated') profile.salaryPayPeriod = 'Monthly';
+        if (!parsed.profileLocation?.trim()) profile.profileLocation = 'Dhaka, Bangladesh';
+        if (!Array.isArray(parsed.preferredLocations)) profile.preferredLocations = ['Dhaka, Bangladesh'];
+        if (!Array.isArray(parsed.preferredWorkStyles)) profile.preferredWorkStyles = ['Remote', 'Hybrid', 'On-site'];
+        if (!Array.isArray(parsed.personalWorkPriorities)) profile.personalWorkPriorities = [
+          'Quick hiring / immediate start', 'Meaningful impact', 'Compensation growth', 'Work-life boundaries', 'Autonomy'
+        ];
+        if (!Array.isArray(parsed.excludedRoleKeywords)) profile.excludedRoleKeywords = [
+          'commission-only', 'performance-only', 'cold calling', 'outbound sales', 'aggressive targets'
+        ];
+        if (!Array.isArray(parsed.shiftPreference)) profile.shiftPreference = [
+          'Standard business hours', 'Flexible hours', 'Evening shift', 'Night shift'
+        ];
+        if (!parsed.pressurePreference || parsed.pressurePreference === 'Not specified') profile.pressurePreference = 'Predictable';
+        if (!parsed.relocationPreference || parsed.relocationPreference === 'Not specified') profile.relocationPreference = 'Conditional';
+        return profile;
+      }
     }
   } catch {
     // ignore

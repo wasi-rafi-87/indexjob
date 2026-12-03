@@ -444,3 +444,212 @@ test('missing job requirements create per-job yes/no/not-sure questions and neve
   const anotherRoleQuestions = getJobClarificationQuestions({ ...clarificationRole, id: 'clarification-role-2' }, answered);
   assert.ok(anotherRoleQuestions.some(question => question.label === 'Salesforce'), 'An answer for one vacancy must not leak into another vacancy.');
 });
+
+
+test('a user-declared dealbreaker anywhere in the job post overrides an otherwise strong fit score', () => {
+  const evidenceRich: UserProfileAssessment = {
+    ...calibratedProfile,
+    targetRole: 'Business Analyst',
+    educationBackground: ['BBA in Business Administration'],
+    workExperience: 'Prepared market research, financial reports and Excel dashboards for management decisions.',
+    workHistory: [{
+      role: 'Business Development Intern',
+      employer: 'Mutual Trust Bank PLC',
+      dateRange: 'Sep 2026 – Nov 2026',
+      description: 'Researched prospective partners, interviewed stakeholders and prepared standard operating procedures.',
+      achievements: ['Prepared an end-to-end SOP through employee interviews and management review.']
+    }],
+    notableProjects: ['Market-entry research project with competitor mapping, customer interviews and recommendations.'],
+    achievements: ['Led a student team and delivered a market-entry proposal within three weeks.'],
+    industryExperience: ['Banking and financial services', 'Business consulting'],
+    workAuthorizationCountries: ['Bangladesh'],
+    profileLocation: 'Dhaka, Bangladesh',
+    preferredLocations: ['Dhaka, Bangladesh'],
+    preferredWorkStyles: ['Remote', 'Hybrid', 'On-site'],
+    excludedRoleKeywords: ['commission-only', 'cold calling']
+  };
+  const excludedJob: Job = {
+    ...role,
+    description: 'Business analyst role. Compensation is commission-only and the successful candidate must make cold calling to 100 prospects each day.',
+    responsibilities: ['Make outbound calls and close sales against aggressive daily targets.']
+  };
+  const result = assessJob(excludedJob, evidenceRich);
+  const career = result.factorAssessment?.factors.find(factor => factor.id === 'careerAlignment');
+  assert.ok(career?.gaps.some(gap => /commission-only/i.test(gap)));
+  assert.ok(career?.gaps.some(gap => /cold calling/i.test(gap)));
+  assert.equal(result.decisionLabel, 'High practical friction');
+  assert.equal(result.strategicAction, 'High Friction - Caution');
+  assert.ok(result.factorAssessment?.overallRating === null || result.factorAssessment.overallRating <= 3,
+    'A hard exclusion must cap the overall recommendation even when capability evidence is strong.');
+});
+
+test('negative mentions of excluded work are not treated as active dealbreakers', () => {
+  const candidate: UserProfileAssessment = {
+    ...calibratedProfile,
+    excludedRoleKeywords: ['commission-only', 'cold calling']
+  };
+  const nonSalesRole: Job = {
+    ...role,
+    description: 'This is a salaried research role. There is no commission-only compensation and no cold calling. Work focuses on inbound research and stakeholder analysis.',
+    responsibilities: ['Prepare market research and reports; cold calling is not required.']
+  };
+  const result = assessJob(nonSalesRole, candidate);
+  const career = result.factorAssessment?.factors.find(factor => factor.id === 'careerAlignment');
+  assert.ok(!career?.gaps.some(gap => /Matches an excluded (role|industry) preference:/i.test(gap)));
+  assert.notEqual(result.decisionLabel, 'High practical friction');
+});
+
+test('foreign remote roles require confirmation of permitted work location instead of assuming worldwide access', () => {
+  const candidate: UserProfileAssessment = {
+    ...calibratedProfile,
+    profileLocation: 'Dhaka, Bangladesh',
+    preferredLocations: ['Dhaka, Bangladesh'],
+    preferredWorkStyles: ['Remote'],
+    workAuthorizationCountries: ['Bangladesh']
+  };
+  const foreignRemote: Job = {
+    ...role,
+    id: 'remote-us-role',
+    location: 'Remote - United States',
+    workStyle: 'Remote',
+    description: 'Remote Business Analyst role aligned to a United States team. The posting does not list eligible work countries.'
+  };
+  const result = assessJob(foreignRemote, candidate);
+  assert.equal(result.factorAssessment?.eligibility.status, 'Needs verification');
+  assert.notEqual(result.decisionLabel, 'Priority application');
+  assert.ok(result.nextActions.some(action => /work-location|eligible countries|remote/i.test(action)));
+
+  const questions = getJobClarificationQuestions(foreignRemote, candidate);
+  const remoteQuestion = questions.find(question => question.category === 'Eligibility');
+  assert.ok(remoteQuestion);
+  assert.match(remoteQuestion?.label || '', /Bangladesh/i);
+  assert.match(remoteQuestion?.prompt || '', /accept.*remotely from Bangladesh/i);
+  assert.ok(!remoteQuestion?.prompt.match(/legally authorized to work in United States/i),
+    'Cross-border remote eligibility must not be confused with US work authorization.');
+});
+
+test('remote-country confirmation is job-specific and remains visibly self-attested', () => {
+  const candidate: UserProfileAssessment = {
+    ...calibratedProfile,
+    profileLocation: 'Dhaka, Bangladesh',
+    workAuthorizationCountries: ['Bangladesh']
+  };
+  const foreignRemote: Job = {
+    ...role,
+    id: 'remote-confirm-role',
+    location: 'Remote - United States',
+    workStyle: 'Remote',
+    description: 'Remote role. The posting does not list eligible work countries.'
+  };
+  const yes: UserProfileAssessment = {
+    ...candidate,
+    jobClarifications: [{
+      id: 'remote-yes',
+      jobId: foreignRemote.id,
+      key: jobClarificationKey('Eligibility', 'remote work from Bangladesh'),
+      category: 'Eligibility',
+      label: 'Remote-country eligibility · Bangladesh',
+      answer: 'Yes',
+      updatedAt: '2026-12-03T00:00:00.000Z'
+    }]
+  };
+  const yesResult = assessJob(foreignRemote, yes);
+  assert.notEqual(yesResult.factorAssessment?.eligibility.status, 'Needs verification');
+  assert.match(yesResult.factorAssessment?.eligibility.explanation || '', /self-confirmed|self-attested/i);
+
+  const no: UserProfileAssessment = {
+    ...candidate,
+    jobClarifications: [{
+      id: 'remote-no',
+      jobId: foreignRemote.id,
+      key: jobClarificationKey('Eligibility', 'remote work from Bangladesh'),
+      category: 'Eligibility',
+      label: 'Remote-country eligibility · Bangladesh',
+      answer: 'No',
+      updatedAt: '2026-12-03T00:00:00.000Z'
+    }]
+  };
+  const noResult = assessJob(foreignRemote, no);
+  assert.equal(noResult.factorAssessment?.eligibility.status, 'Potential blocker');
+  assert.ok(noResult.factorAssessment?.eligibility.blockers.some(blocker => /Bangladesh/i.test(blocker)));
+});
+
+test('remote employer location is not scored as a geographic conflict when country eligibility is unknown', () => {
+  const candidate: UserProfileAssessment = {
+    ...calibratedProfile,
+    profileLocation: 'Dhaka, Bangladesh',
+    preferredLocations: ['Dhaka, Bangladesh'],
+    preferredWorkStyles: ['Remote']
+  };
+  const foreignRemote: Job = {
+    ...role,
+    location: 'Remote - United States',
+    workStyle: 'Remote',
+    description: 'Remote Business Analyst role. Eligible work countries are not stated.'
+  };
+  const result = assessJob(foreignRemote, candidate);
+  const career = result.factorAssessment?.factors.find(factor => factor.id === 'careerAlignment');
+  assert.ok(!career?.supportingEvidence.some(item => /location preference: conflicts/i.test(item)));
+  assert.ok(career?.gaps.some(gap => /remote.*does not confirm|verify permitted countries/i.test(gap)));
+  assert.equal(result.factorAssessment?.eligibility.status, 'Needs verification');
+});
+
+test('explicit worldwide-remote wording clears the country-scope uncertainty without claiming legal verification', () => {
+  const candidate: UserProfileAssessment = {
+    ...calibratedProfile,
+    profileLocation: 'Dhaka, Bangladesh',
+    preferredLocations: ['Dhaka, Bangladesh'],
+    preferredWorkStyles: ['Remote']
+  };
+  const worldwideRole: Job = {
+    ...role,
+    location: 'Remote / Worldwide',
+    workStyle: 'Remote',
+    description: 'Work from anywhere in the world. The employer accepts remote applicants from any country.'
+  };
+  const result = assessJob(worldwideRole, candidate);
+  assert.equal(result.factorAssessment?.eligibility.status, 'No explicit restriction found');
+  assert.ok(!result.factorAssessment?.eligibility.uncertainties.some(item => /remote/i.test(item)));
+});
+
+test('ranked personal work priorities influence career alignment in the order selected', () => {
+  const immediateStartJob: Job = {
+    ...role,
+    description: 'Quick hiring process with immediate start available. The role supports a meaningful impact.'
+  };
+  const firstPriority: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE,
+    personalWorkPriorities: ['Quick hiring / immediate start']
+  };
+  const fifthPriority: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE,
+    personalWorkPriorities: [
+      'Learning and development',
+      'Compensation growth',
+      'Career stability',
+      'Autonomy',
+      'Quick hiring / immediate start'
+    ]
+  };
+  const first = assessJob(immediateStartJob, firstPriority).factorAssessment?.factors.find(factor => factor.id === 'careerAlignment');
+  const fifth = assessJob(immediateStartJob, fifthPriority).factorAssessment?.factors.find(factor => factor.id === 'careerAlignment');
+  assert.ok((first?.rating || 0) > (fifth?.rating || 0));
+  assert.match(first?.supportingEvidence.join(' ') || '', /Quick hiring.*rank #1/i);
+  assert.match(fifth?.supportingEvidence.join(' ') || '', /Quick hiring.*rank #5/i);
+});
+
+
+test('initial search defaults reflect practical Dhaka job-search constraints without inventing legal eligibility', () => {
+  assert.equal(DEFAULT_USER_PROFILE.profileLocation, 'Dhaka, Bangladesh');
+  assert.equal(DEFAULT_USER_PROFILE.minSalaryExpectation, 40000);
+  assert.equal(DEFAULT_USER_PROFILE.salaryCurrency, 'BDT');
+  assert.equal(DEFAULT_USER_PROFILE.salaryPayPeriod, 'Monthly');
+  assert.deepEqual(DEFAULT_USER_PROFILE.preferredWorkStyles, ['Remote', 'Hybrid', 'On-site']);
+  assert.deepEqual(DEFAULT_USER_PROFILE.preferredLocations, ['Dhaka, Bangladesh']);
+  assert.equal(DEFAULT_USER_PROFILE.personalWorkPriorities?.[0], 'Quick hiring / immediate start');
+  for (const term of ['commission-only', 'performance-only', 'cold calling', 'outbound sales', 'aggressive targets']) {
+    assert.ok(DEFAULT_USER_PROFILE.excludedRoleKeywords?.includes(term), `Expected initial exclusion: ${term}`);
+  }
+  assert.deepEqual(DEFAULT_USER_PROFILE.workAuthorizationCountries, undefined,
+    'Residence must not be converted into a claim of work authorization.');
+});
