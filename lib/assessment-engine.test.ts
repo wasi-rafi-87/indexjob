@@ -637,3 +637,19 @@ test('ranked personal work priorities influence career alignment in the order se
   assert.match(first?.supportingEvidence.join(' ') || '', /Quick hiring.*rank #1/i);
   assert.match(fifth?.supportingEvidence.join(' ') || '', /Quick hiring.*rank #5/i);
 });
+
+
+test('initial search defaults reflect practical Dhaka job-search constraints without inventing legal eligibility', () => {
+  assert.equal(DEFAULT_USER_PROFILE.profileLocation, 'Dhaka, Bangladesh');
+  assert.equal(DEFAULT_USER_PROFILE.minSalaryExpectation, 40000);
+  assert.equal(DEFAULT_USER_PROFILE.salaryCurrency, 'BDT');
+  assert.equal(DEFAULT_USER_PROFILE.salaryPayPeriod, 'Monthly');
+  assert.deepEqual(DEFAULT_USER_PROFILE.preferredWorkStyles, ['Remote', 'Hybrid', 'On-site']);
+  assert.deepEqual(DEFAULT_USER_PROFILE.preferredLocations, ['Dhaka, Bangladesh']);
+  assert.equal(DEFAULT_USER_PROFILE.personalWorkPriorities?.[0], 'Quick hiring / immediate start');
+  for (const term of ['commission-only', 'performance-only', 'cold calling', 'outbound sales', 'aggressive targets']) {
+    assert.ok(DEFAULT_USER_PROFILE.excludedRoleKeywords?.includes(term), `Expected initial exclusion: ${term}`);
+  }
+  assert.deepEqual(DEFAULT_USER_PROFILE.workAuthorizationCountries, undefined,
+    'Residence must not be converted into a claim of work authorization.');
+});
