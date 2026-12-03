@@ -8,9 +8,34 @@ import { detectJobSource, parseJobFromSourceApi, companyNameFromBoardPayload, co
 export const runtime = 'nodejs';
 export const maxDuration = 26;
 
-const FETCH_TIMEOUT_MS = 7_500;
+const ATS_TIMEOUT_MS = 2_200;
+const PAGE_TIMEOUT_MS = 3_700;
+const DNS_TIMEOUT_MS = 750;
+const JOB_FETCH_CACHE_TTL_MS = 180_000;
+const MAX_JOB_FETCH_CACHE_ENTRIES = 60;
 const MAX_PAGE_BYTES = 3_000_000;
 const MAX_API_BYTES = 2_000_000;
+
+const jobFetchCache = new Map<string, { expiresAt: number; payload: Record<string, unknown> }>();
+
+function readJobFetchCache(key: string): Record<string, unknown> | null {
+  const entry = jobFetchCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) { jobFetchCache.delete(key); return null; }
+  jobFetchCache.delete(key);
+  jobFetchCache.set(key, entry);
+  return JSON.parse(JSON.stringify(entry.payload)) as Record<string, unknown>;
+}
+
+function writeJobFetchCache(key: string, payload: Record<string, unknown>): void {
+  jobFetchCache.delete(key);
+  jobFetchCache.set(key, { expiresAt: Date.now() + JOB_FETCH_CACHE_TTL_MS, payload });
+  while (jobFetchCache.size > MAX_JOB_FETCH_CACHE_ENTRIES) {
+    const oldestKey = jobFetchCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    jobFetchCache.delete(oldestKey);
+  }
+}
 
 function isBlockedHostname(hostname: string): boolean {
   const lower = hostname.toLowerCase();
@@ -49,7 +74,15 @@ async function assertPublicHost(hostname: string): Promise<void> {
     if (isPrivateIp(hostname)) throw new Error('Private or local network URLs cannot be fetched.');
     return;
   }
-  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  let dnsTimer: ReturnType<typeof setTimeout> | undefined;
+  const addresses = await Promise.race([
+    lookup(hostname, { all: true, verbatim: true }),
+    new Promise<never>((_, reject) => {
+      dnsTimer = setTimeout(() => reject(new Error('DNS verification timed out; the host could not be verified safely.')), DNS_TIMEOUT_MS);
+    })
+  ]).finally(() => {
+    if (dnsTimer) clearTimeout(dnsTimer);
+  });
   if (!addresses.length || addresses.some(item => isPrivateIp(item.address))) throw new Error('The host resolves to a private or reserved network address.');
 }
 
@@ -112,7 +145,14 @@ async function fetchHtmlPage(url: URL, signal: AbortSignal): Promise<{ html: str
     if (!html.trim()) return { html: '', finalUrl: finalUrl.toString(), warning: 'The source returned an empty page.' };
     return { html, finalUrl: finalUrl.toString() };
   } catch (error) {
-    return { html: '', finalUrl: url.toString(), warning: error instanceof Error ? error.message : 'The job page could not be reached.' };
+    const timedOut = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+    return {
+      html: '',
+      finalUrl: url.toString(),
+      warning: timedOut
+        ? 'The job page did not respond within the automatic-fetch time budget. Paste the job description to continue without waiting.'
+        : error instanceof Error ? error.message : 'The job page could not be reached.'
+    };
   }
 }
 
@@ -127,7 +167,15 @@ async function fetchAtsData(endpoint: string, signal: AbortSignal): Promise<{ pa
     try { return { payload: JSON.parse(raw) }; }
     catch { return { warning: 'The detected public job feed returned invalid JSON.' }; }
   } catch (error) {
-    return { warning: error instanceof Error ? error.message : 'The public ATS job feed could not be reached.' };
+    const timedOut = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+    const exceededLimit = error instanceof Error && /exceeded the processing size limit/.test(error.message);
+    return {
+      warning: exceededLimit
+        ? 'The structured job-board feed exceeded its 2 MB response limit; the public job page will be tried instead.'
+        : timedOut
+          ? 'The structured job-board feed did not respond within its time budget; the public job page will be tried instead.'
+          : error instanceof Error ? error.message : 'The public ATS job feed could not be reached.'
+    };
   }
 }
 
@@ -184,38 +232,60 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: 'error', error: 'Only public HTTP/HTTPS job-posting URLs are supported. Private, local and credential-bearing URLs are blocked.' }, { status: 400 });
     }
 
+    targetUrl.hash = '';
+    const cacheKey = targetUrl.toString();
+    const cachedPayload = readJobFetchCache(cacheKey);
+    if (cachedPayload) {
+      const cachedSummary = cachedPayload.summary && typeof cachedPayload.summary === 'object'
+        ? cachedPayload.summary as Record<string, unknown>
+        : {};
+      const cachedResponse = NextResponse.json({
+        ...cachedPayload,
+        summary: { ...cachedSummary, cacheHit: true, durationMs: 0 }
+      });
+      cachedResponse.headers.set('X-IndexJob-Cache', 'HIT');
+      cachedResponse.headers.set('Server-Timing', 'job-fetch;dur=0');
+      return cachedResponse;
+    }
+
+    const startedAt = Date.now();
     const sourcePlan = detectJobSource(targetUrl);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    let pageResult: { html: string; finalUrl: string; warning?: string } = {
+      html: '',
+      finalUrl: targetUrl.toString()
+    };
+    let apiResult: { payload?: unknown; warning?: string } = {};
+    let apiParsed: Partial<import('@/lib/types').Job> = {};
+    let apiUsed = false;
 
-    try {
-      const [pageResult, apiResult, companyResult] = await Promise.all([
-        fetchHtmlPage(targetUrl, controller.signal),
-        sourcePlan ? fetchAtsData(sourcePlan.endpoint, controller.signal) : Promise.resolve({ payload: undefined as unknown, warning: undefined as string | undefined }),
-        sourcePlan?.companyEndpoint ? fetchAtsData(sourcePlan.companyEndpoint, controller.signal) : Promise.resolve({ payload: undefined as unknown, warning: undefined as string | undefined })
-      ]);
-
-      if (pageResult.warning) warnings.push(pageResult.warning);
+    // Prefer a structured ATS record. The slower display page is a fallback, not a dependency.
+    if (sourcePlan) {
+      apiResult = await fetchAtsData(sourcePlan.endpoint, AbortSignal.timeout(ATS_TIMEOUT_MS));
       if (apiResult.warning) warnings.push(apiResult.warning);
-
-
-      const finalSourceUrl = pageResult.finalUrl || targetUrl.toString();
-      const htmlParsed = pageResult.html ? inferTitleAndCompanyFromPage(parseJobFromHtml(pageResult.html, finalSourceUrl), new URL(finalSourceUrl)) : {};
-      let apiParsed: Partial<import('@/lib/types').Job> = {};
-      let apiUsed = false;
-      if (sourcePlan && apiResult.payload !== undefined) {
-        const normalized = parseJobFromSourceApi(sourcePlan.provider, apiResult.payload, finalSourceUrl, sourcePlan.matchKey);
+      if (apiResult.payload !== undefined) {
+        const normalized = parseJobFromSourceApi(sourcePlan.provider, apiResult.payload, targetUrl.toString(), sourcePlan.matchKey);
         if (normalized) {
           apiParsed = normalized;
           apiUsed = Boolean((normalized.description || '').trim().length >= 30 || (normalized.title && normalized.title !== 'Untitled role' && ((normalized.company && normalized.company !== 'Company not identified') || (normalized.location && normalized.location !== 'Not stated'))));
+        } else {
+          warnings.push(`The ${sourcePlan.provider} feed did not contain a matching live posting. The original job page was used instead.`);
         }
-        else warnings.push(`The ${sourcePlan.provider} feed did not contain a matching live posting. The original job page was used instead.`);
       }
+    }
 
-      let parsed = apiUsed ? mergeParsedJobFacts(apiParsed, htmlParsed) : htmlParsed;
-      const boardCompany = companyNameFromBoardPayload(companyResult.payload) || companyNameFromBoardPayload(apiResult.payload);
-      const inferredBoardCompany = sourcePlan?.board ? companyLabelFromBoardSlug(sourcePlan.board.split('/')[0]) : undefined;
-      if (!boardCompany && sourcePlan?.companyEndpoint && companyResult.warning && !parsed.company) warnings.push('The job-board company name could not be confirmed from its public metadata. Review the employer name.');
+    if (!apiUsed) {
+      const pageBudget = sourcePlan ? PAGE_TIMEOUT_MS : PAGE_TIMEOUT_MS + 500;
+      pageResult = await fetchHtmlPage(targetUrl, AbortSignal.timeout(pageBudget));
+    }
+    if (pageResult.warning) warnings.push(pageResult.warning);
+
+    const finalSourceUrl = pageResult.finalUrl || targetUrl.toString();
+    const htmlParsed = pageResult.html ? inferTitleAndCompanyFromPage(parseJobFromHtml(pageResult.html, finalSourceUrl), new URL(finalSourceUrl)) : {};
+    let parsed = apiUsed
+      ? (pageResult.html ? mergeParsedJobFacts(apiParsed, htmlParsed) : apiParsed)
+      : htmlParsed;
+    const boardCompany = companyNameFromBoardPayload(apiResult.payload);
+    const inferredBoardCompany = sourcePlan?.board ? companyLabelFromBoardSlug(sourcePlan.board.split('/')[0]) : undefined;
       if (!parsed.company || parsed.company === 'Company not identified') {
         const company = boardCompany || inferredBoardCompany;
         if (company) parsed = { ...parsed, company, metadataEvidence: { ...parsed.metadataEvidence, company: boardCompany ? 'Stated' : 'Inferred' } };
@@ -231,7 +301,7 @@ export async function POST(req: NextRequest) {
       };
       const pageText = pageResult.html ? stripHtmlToText(pageResult.html) : '';
       const apiEvidenceText = apiUsed && apiResult.payload !== undefined ? JSON.stringify(apiResult.payload).slice(0, 60_000) : '';
-      const accessibleText = [pageText, apiUsed ? String(parsed.description || '') : '', apiEvidenceText].filter(Boolean).join('\n');
+      const accessibleText = [pageText, String(parsed.description || ''), apiEvidenceText].filter(Boolean).join('\n');
       const pageReadable = Boolean(pageResult.html && isReadableJobPostingPage({ pageText, job: parsed }));
       const apiReadable = Boolean(apiUsed && String(parsed.description || '').trim().length >= 30);
       const sourceReadable = pageReadable || apiReadable;
@@ -251,7 +321,8 @@ export async function POST(req: NextRequest) {
       });
       parsed.extraction = audit;
       const foundCore = Boolean(parsed.title && parsed.title !== 'Untitled role') && Boolean(parsed.company && parsed.company !== 'Company not identified');
-      return NextResponse.json({
+      const durationMs = Date.now() - startedAt;
+      const responsePayload: Record<string, unknown> = {
         status: sourceReadable ? 'fetched_url' : 'fallback_needed',
         job: parsed,
         extraction: audit,
@@ -261,12 +332,16 @@ export async function POST(req: NextRequest) {
           apiUsed,
           pageReadable,
           coreIdentityFound: foundCore,
-          outcome: audit.outcome
+          outcome: audit.outcome,
+          cacheHit: false,
+          durationMs
         }
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
+      };
+      if (sourceReadable) writeJobFetchCache(cacheKey, responsePayload);
+      const response = NextResponse.json(responsePayload);
+      response.headers.set('X-IndexJob-Cache', 'MISS');
+      response.headers.set('Server-Timing', `job-fetch;dur=${durationMs}`);
+      return response;
   } catch {
     return NextResponse.json({ status: 'error', error: 'The job URL could not be processed. Check that the link is public and try pasting the job description or uploading the original post image.' }, { status: 500 });
   }
