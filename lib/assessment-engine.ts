@@ -1421,6 +1421,19 @@ function assessExplicitCareerPreferences(job: Job, profile: UserProfileAssessmen
   return { scores, evidence, gaps, excludedIndustryMatch };
 }
 
+export function classifyEvidenceConfidence(
+  factors: Array<Pick<JobFitFactor, 'rating' | 'weight' | 'evidenceQuality'>>,
+  profileQuality: number,
+  jobQuality: number
+): JobFitFactorAssessment['confidence'] {
+  const rated = factors.filter(factor => factor.rating !== null && factor.weight > 0);
+  const corroborated = rated.filter(factor => factor.evidenceQuality === 'Strong' || factor.evidenceQuality === 'Moderate');
+  const strong = rated.filter(factor => factor.evidenceQuality === 'Strong');
+  if (rated.length >= 8 && corroborated.length >= 7 && strong.length >= 2 && profileQuality >= 72 && jobQuality >= 65) return 'High';
+  if (rated.length >= 6 && corroborated.length >= 4 && profileQuality >= 48 && jobQuality >= 45) return 'Moderate';
+  return rated.length >= 4 ? 'Low' : 'Insufficient';
+}
+
 function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFit: ScoreBreakdown): JobFitFactorAssessment {
   const definitions = ASSESSMENT_FACTOR_DEFINITIONS;
   const roleText = [job.title, job.department, ...(job.responsibilities || []), ...(job.requirements || []), ...(job.requiredSkills || [])].join(' ');
@@ -1602,16 +1615,19 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   // Missing dimensions remain N/R, never zero. To stop a sparse profile receiving a
   // misleadingly perfect overall score, calibrate the visible aggregate toward neutral
   // (5/10) in proportion to the share of the ten factors that actually have evidence.
-  const evidenceCoverageRatio = weightedRated.length / Math.max(1, definitions.length);
+  const evidenceCoverageUnits = weightedRated.reduce((sum, factor) => sum + (
+    factor.evidenceQuality === 'Strong' ? 1
+      : factor.evidenceQuality === 'Moderate' ? 0.75
+        : factor.evidenceQuality === 'Limited' ? 0.4 : 0
+  ), 0);
+  const evidenceCoverageRatio = evidenceCoverageUnits / Math.max(1, definitions.length);
   const calibratedRating = rawWeightedRating === null ? null : 5 + (rawWeightedRating - 5) * evidenceCoverageRatio;
   const overallRating = weightedRated.length >= 4 && calibratedRating !== null
     ? Math.max(1, Math.min(hasHardPreferenceConflict ? 3 : 10, Math.round(calibratedRating)))
     : null;
   const profileQuality = profileCompleteness(profile);
   const jobQuality = postingCompleteness(job);
-  const confidence: JobFitFactorAssessment['confidence'] = weightedRated.length >= 8 && profileQuality >= 72 && jobQuality >= 65 ? 'High'
-    : weightedRated.length >= 6 && profileQuality >= 48 && jobQuality >= 45 ? 'Moderate'
-      : weightedRated.length >= 4 ? 'Low' : 'Insufficient';
+  const confidence = classifyEvidenceConfidence(factors, profileQuality, jobQuality);
   const overallLabel: JobFitFactorAssessment['overallLabel'] = overallRating === null ? 'Not enough evidence'
     : overallRating >= 9 ? 'Exceptional fit'
       : overallRating >= 7 ? 'Strong alignment'
@@ -1637,7 +1653,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     strengths,
     priorityGaps,
     nextActions,
-    methodologyNote: 'Whole-number 1–10 ratings assess documented and explicitly self-confirmed alignment, not personal worth, tested proficiency or probability of being hired. Unavailable information is left unrated. Job-specific Yes/No answers affect only this posting and remain labelled as self-attested until evidence is added. No fixed accuracy percentage is claimed without a human-labelled validation set. The overall rating requires at least four evidence-backed factors with non-zero weights. When fewer factors are evidenced, the aggregate is calibrated toward a neutral 5/10 in proportion to evidence coverage; missing factors remain N/R and are never converted to zero. A factor with weight zero remains visible and rated, but is excluded from the overall rating.'
+    methodologyNote: 'Whole-number 1–10 ratings assess documented and explicitly self-confirmed alignment, not personal worth, tested proficiency or probability of being hired. Unavailable information is left unrated. Job-specific Yes/No answers affect only this posting and remain labelled as self-attested until evidence is added. No fixed accuracy percentage is claimed without a human-labelled validation set. The overall rating requires at least four evidence-backed factors with non-zero weights. The aggregate is calibrated toward 5/10 by evidence quality (Strong = 1.0, Moderate = 0.75, Limited = 0.4 coverage units); missing factors remain N/R and are never converted to zero. High confidence requires at least eight rated factors, seven with Strong or Moderate evidence, two Strong factors, and sufficient profile and posting completeness. A factor with weight zero remains visible and rated, but is excluded from the overall rating.'
   };
 }
 
