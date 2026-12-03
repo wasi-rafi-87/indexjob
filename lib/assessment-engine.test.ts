@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_USER_PROFILE, assessJob, calculateCompatibility, calculateSkillFit,
+  DEFAULT_USER_PROFILE, assessJob, classifyEvidenceConfidence, calculateCompatibility, calculateSkillFit,
   applyScheduleUpdate, clearJobSchedule, parseSalaryBounds, sortScheduledJobs,
   nextConnectionStatus, validateVaultBackup, calculateTargetRoleAlignment, getJobClarificationQuestions, jobClarificationKey
 } from './assessment-engine';
@@ -262,6 +262,31 @@ test('role assessment returns ten explainable whole-number factors and no percen
   assert.equal('skillFit' in result, false, 'The former top-level skill-fit percentage is no longer part of job assessments.');
   assert.equal('compatibility' in result, false, 'The former top-level compatibility percentage is no longer part of job assessments.');
   assert.ok(result.decisionRationale.every(line => !/\/100|combined coverage/i.test(line)), 'Job decision explanations must use the 1–10 model rather than the old percentage model.');
+});
+
+test('high evidence confidence requires corroborated factor evidence, not just a high factor count', () => {
+  const makeFactors = (qualities: Array<'Strong' | 'Moderate' | 'Limited'>) =>
+    qualities.map(evidenceQuality => ({ rating: 8, weight: 10, evidenceQuality }));
+
+  assert.equal(
+    classifyEvidenceConfidence(makeFactors(Array(8).fill('Limited')), 100, 100),
+    'Low',
+    'A complete-looking profile cannot turn weakly supported factors into high confidence.'
+  );
+  assert.equal(
+    classifyEvidenceConfidence(makeFactors(['Moderate', 'Moderate', 'Moderate', 'Moderate', 'Moderate', 'Moderate', 'Limited', 'Limited']), 100, 100),
+    'Moderate',
+    'Multiple corroborated factors support moderate, not high, confidence without strong evidence.'
+  );
+  assert.equal(
+    classifyEvidenceConfidence(makeFactors(['Strong', 'Strong', 'Moderate', 'Moderate', 'Moderate', 'Moderate', 'Moderate', 'Limited']), 90, 90),
+    'High'
+  );
+  assert.equal(
+    classifyEvidenceConfidence(makeFactors(['Strong', 'Strong', 'Moderate', 'Moderate', 'Moderate', 'Moderate', 'Moderate', 'Limited']), 60, 90),
+    'Moderate',
+    'A weak candidate profile must cap confidence even when the posting is detailed.'
+  );
 });
 
 test('assessment weights are configurable and a zero weight removes a factor from the overall calculation', () => {
