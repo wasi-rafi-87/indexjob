@@ -158,7 +158,7 @@ function readStoredProfile(): UserProfileAssessment {
           'Quick hiring / immediate start', 'Meaningful impact', 'Compensation growth', 'Work-life boundaries', 'Autonomy'
         ];
         if (!Array.isArray(parsed.excludedRoleKeywords)) profile.excludedRoleKeywords = [
-          'commission-only', 'cold calling', 'outbound sales'
+          'commission-only', 'performance-only', 'cold calling', 'outbound sales', 'aggressive targets'
         ];
         if (!Array.isArray(parsed.shiftPreference)) profile.shiftPreference = [
           'Standard business hours', 'Flexible hours', 'Evening shift', 'Night shift'
