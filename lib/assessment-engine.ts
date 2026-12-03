@@ -55,7 +55,7 @@ export const DEFAULT_USER_PROFILE: UserProfileAssessment = {
   preferredLocations: ['Dhaka, Bangladesh'],
   preferredWorkStyles: ['Remote', 'Hybrid', 'On-site'],
   personalWorkPriorities: ['Quick hiring / immediate start', 'Meaningful impact', 'Compensation growth', 'Work-life boundaries', 'Autonomy'],
-  excludedRoleKeywords: ['commission-only', 'cold calling', 'pure outbound sales'],
+  excludedRoleKeywords: ['commission-only', 'cold calling', 'outbound sales'],
   pressurePreference: 'Predictable',
   shiftPreference: ['Standard business hours', 'Flexible hours', 'Evening shift', 'Night shift'],
   relocationPreference: 'Conditional'
