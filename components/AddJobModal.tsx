@@ -94,11 +94,14 @@ function AddJobModalContent({
     if (!requestedUrl) return;
     setIsFetching(true);
     setFetchFeedback(null);
+    const controller = new AbortController();
+    const fetchTimeout = window.setTimeout(() => controller.abort(), 10_000);
     try {
       const res = await fetch('/api/fetch-job', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: requestedUrl })
+        body: JSON.stringify({ url: requestedUrl }),
+        signal: controller.signal
       });
       const data = await res.json();
       if (!res.ok) {
@@ -125,9 +128,12 @@ function AddJobModalContent({
     } catch {
       setFetchFeedback({
         type: 'error',
-        message: 'Network error fetching URL. Switch to Paste JD Text or fill manually.'
+        message: controller.signal.aborted
+          ? 'This source took longer than 10 seconds. IndexJob stopped waiting so the workspace stays responsive. Paste the job description or try the employer’s direct posting URL.'
+          : 'Network error fetching URL. Switch to Paste JD Text or fill manually.'
       });
     } finally {
+      window.clearTimeout(fetchTimeout);
       setIsFetching(false);
     }
   };
