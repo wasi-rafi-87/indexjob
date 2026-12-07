@@ -18,7 +18,7 @@ function experienceRows(profile: any): string[] {
   const structured = Array.isArray(profile?.workHistory)
     ? profile.workHistory.slice(0, 12).map((item: any) => {
         const heading = [safeText(item?.role, 150), safeText(item?.employer, 150)].filter(Boolean).join(' · ');
-        const dates = [safeText(item?.startDate, 40), safeText(item?.endDate, 40)].filter(Boolean).join(' to ');
+        const dates = safeText(item?.dateRange, 90);
         const description = safeText(item?.description, 1100);
         const achievements = safeStringList(item?.achievements, 6, 300);
         return [heading, dates, description, ...achievements.map((entry) => `• ${entry}`)].filter(Boolean).join('\n');
@@ -50,7 +50,10 @@ function profileSkills(profile: any): string[] {
 function evidenceHighlights(profile: any): string[] {
   const achievements = safeStringList(profile?.achievements, 18, 420);
   const projectEvidence = safeStringList(profile?.notableProjects, 12, 500);
-  return [...achievements, ...projectEvidence].slice(0, 24);
+  const awards = safeStringList(profile?.awards, 10, 300);
+  const publications = safeStringList(profile?.publications, 10, 300);
+  const volunteering = safeStringList(profile?.volunteering, 10, 300);
+  return [...achievements, ...projectEvidence, ...awards, ...publications, ...volunteering].slice(0, 30);
 }
 
 function fallback(type: ArtifactType, job: any, profile: any): string {
@@ -143,7 +146,19 @@ function buildSafeProfile(profile: any) {
     achievements: safeStringList(profile?.achievements, 18, 420),
     notableProjects: safeStringList(profile?.notableProjects, 12, 500),
     certifications: safeStringList(profile?.certifications, 12, 240),
+    awards: safeStringList(profile?.awards, 12, 300),
+    publications: safeStringList(profile?.publications, 12, 300),
+    volunteering: safeStringList(profile?.volunteering, 12, 300),
     training: safeStringList(profile?.training, 12, 240),
+    tools: safeStringList(profile?.tools, 30, 100),
+    additionalInformation: safeStringList(profile?.additionalInformation, 12, 300),
+    cvAdditionalSections: Array.isArray(profile?.cvAdditionalSections)
+      ? profile.cvAdditionalSections.slice(0, 12).map((section: any) => ({
+          heading: safeText(section?.heading, 100),
+          content: safeText(section?.content, 1200),
+          entries: safeStringList(section?.entries, 12, 300)
+        }))
+      : [],
     languages: Array.isArray(profile?.languageProficiency)
       ? profile.languageProficiency.slice(0, 10).map((item: any) => ({
           language: safeText(item?.language, 60),
