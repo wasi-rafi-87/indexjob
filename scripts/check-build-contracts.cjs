@@ -24,6 +24,9 @@ const opportunityView = read('components/OpportunitiesView.tsx');
 const workspacePage = read('app/page.tsx');
 const jobCard = read('components/JobCard.tsx');
 const profileVault = read('components/ProfileVaultView.tsx');
+const assessmentEngine = read('lib/assessment-engine.ts');
+const networkView = read('components/LinkedInNetworkView.tsx');
+const artifactRoute = read('app/api/generate-artifact/route.ts');
 const optionalNodeVersionFiles = ['.nvmrc', '.node-version']
   .filter((file) => fs.existsSync(path.join(root, file)))
   .map((file) => ({ file, version: read(file).trim() }));
@@ -140,6 +143,28 @@ if (!/React\.memo\(JobCard\)/.test(jobCard)
   || !/React\.memo\(function OpportunitiesView/.test(opportunityView)
   || !/React\.memo\(function OpportunityCard/.test(opportunityView)) {
   fail('Unchanged job and opportunity cards, and the Opportunities view, must be memoized.');
+}
+
+// Defer secondary workspaces until they are opened, keeping the first canvas chunk lean.
+for (const component of ['JobDetailModal', 'ScheduleView', 'LinkedInNetworkView', 'ProfileVaultView', 'ArtifactsView', 'OpportunitiesView']) {
+  if (!new RegExp(`const ${component} = dynamic\\(\\(\\) => import\\(`).test(workspacePage)) {
+    fail(`${component} must be loaded on demand instead of bundled into the initial canvas.`);
+  }
+}
+
+// Job cards and contact cards must share exactly the same employer identity logic.
+if (!/export function companiesMatch/.test(assessmentEngine)
+  || !/export function findJobsForConnection/.test(assessmentEngine)
+  || !/findJobsForConnection\(c,\s*jobs\)/.test(networkView)) {
+  fail('Network-to-job links must use the shared employer matcher in both directions.');
+}
+
+// The document generator must receive structured CV evidence, not only legacy free text.
+for (const field of ['workHistory', 'skillRecords', 'achievements', 'certifications', 'training', 'languageProficiency', 'cvAdditionalSections']) {
+  if (!artifactRoute.includes(field)) fail(`CV and cover-letter generation must consume structured ${field} evidence.`);
+}
+if (!/Never invent companies, achievements, metrics, dates/.test(artifactRoute)) {
+  fail('Career document generation must retain the no-fabricated-evidence instruction.');
 }
 if (!fs.existsSync(path.join(root, 'scripts/check-source-syntax.cjs'))) fail('The standalone source-syntax checker is missing from the QA workflow.');
 
