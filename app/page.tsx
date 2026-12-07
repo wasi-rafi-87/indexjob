@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Job,
@@ -38,17 +39,17 @@ import GlacialAmbientField from '@/components/GlacialAmbientField';
 import LiveClock from '@/components/LiveClock';
 import FloatingDock, { ActiveTab } from '@/components/FloatingDock';
 import JobCard from '@/components/JobCard';
-import JobDetailModal from '@/components/JobDetailModal';
-import ScheduleModal from '@/components/ScheduleModal';
-import ScheduleView from '@/components/ScheduleView';
-import AssessmentModal from '@/components/AssessmentModal';
-import ImpactDashboard from '@/components/ImpactDashboard';
-import LinkedInNetworkView from '@/components/LinkedInNetworkView';
-import ProfileVaultView from '@/components/ProfileVaultView';
-import ArtifactsView from '@/components/ArtifactsView';
-import AddJobModal from '@/components/AddJobModal';
-import OpportunitiesView from '@/components/OpportunitiesView';
-import OpportunityScheduleModal from '@/components/OpportunityScheduleModal';
+const JobDetailModal = dynamic(() => import('@/components/JobDetailModal'), { ssr: false, loading: () => null });
+const ScheduleModal = dynamic(() => import('@/components/ScheduleModal'), { ssr: false, loading: () => null });
+const ScheduleView = dynamic(() => import('@/components/ScheduleView'), { ssr: false, loading: () => null });
+const AssessmentModal = dynamic(() => import('@/components/AssessmentModal'), { ssr: false, loading: () => null });
+const ImpactDashboard = dynamic(() => import('@/components/ImpactDashboard'), { ssr: false, loading: () => null });
+const LinkedInNetworkView = dynamic(() => import('@/components/LinkedInNetworkView'), { ssr: false, loading: () => null });
+const ProfileVaultView = dynamic(() => import('@/components/ProfileVaultView'), { ssr: false, loading: () => null });
+const ArtifactsView = dynamic(() => import('@/components/ArtifactsView'), { ssr: false, loading: () => null });
+const AddJobModal = dynamic(() => import('@/components/AddJobModal'), { ssr: false, loading: () => null });
+const OpportunitiesView = dynamic(() => import('@/components/OpportunitiesView'), { ssr: false, loading: () => null });
+const OpportunityScheduleModal = dynamic(() => import('@/components/OpportunityScheduleModal'), { ssr: false, loading: () => null });
 import { Plus, CheckCircle2, ArrowRight, Sun, Moon, CalendarDays, X } from 'lucide-react';
 
 const STAGES: { id: Job['stage']; label: string }[] = [
