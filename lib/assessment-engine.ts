@@ -185,20 +185,62 @@ export function computeWorkProgress(
   };
 }
 
+const COMPANY_LEGAL_SUFFIXES = new Set([
+  'inc', 'incorporated', 'llc', 'ltd', 'limited', 'plc', 'corp', 'corporation',
+  'company', 'co'
+]);
+
+function companyTokens(value: string | null | undefined): string[] {
+  const normalized = String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!normalized) return [];
+  const tokens = normalized.split(' ');
+  if (tokens[0] === 'the' && tokens.length > 1) tokens.shift();
+  while (tokens.length > 1 && COMPANY_LEGAL_SUFFIXES.has(tokens[tokens.length - 1])) tokens.pop();
+  return tokens;
+}
+
+function containsTokenSequence(container: string[], candidate: string[]): boolean {
+  if (!candidate.length || candidate.length > container.length) return false;
+  for (let start = 0; start <= container.length - candidate.length; start += 1) {
+    if (candidate.every((token, index) => container[start + index] === token)) return true;
+  }
+  return false;
+}
+
+/** Employer matching shared by job and Network views; avoids empty-name and mid-word false matches. */
+export function companiesMatch(left: string | null | undefined, right: string | null | undefined): boolean {
+  const leftTokens = companyTokens(left);
+  const rightTokens = companyTokens(right);
+  if (!leftTokens.length || !rightTokens.length) return false;
+  if (leftTokens.join(' ') === rightTokens.join(' ')) return true;
+
+  const shorter = leftTokens.length <= rightTokens.length ? leftTokens : rightTokens;
+  const longer = leftTokens.length <= rightTokens.length ? rightTokens : leftTokens;
+  // Very short acronyms (e.g. "AI") must match as the whole employer name, not
+  // merely appear inside unrelated names such as "Mailroom".
+  if (shorter.length === 1 && shorter[0].length <= 2) return false;
+  return containsTokenSequence(longer, shorter);
+}
+
 export function findMatchingConnections(
   job: Job,
   connections: LinkedInConnection[]
 ): LinkedInConnection[] {
-  const normJobCompany = job.company.trim().toLowerCase();
-  if (!normJobCompany) return [];
-  return connections.filter((c) => {
-    const normConnCompany = c.company.trim().toLowerCase();
-    return (
-      normConnCompany === normJobCompany ||
-      normJobCompany.includes(normConnCompany) ||
-      normConnCompany.includes(normJobCompany)
-    );
-  });
+  return connections.filter((connection) => companiesMatch(job.company, connection.company));
+}
+
+export function findJobsForConnection(
+  connection: LinkedInConnection,
+  jobs: Job[]
+): Job[] {
+  return jobs.filter((job) => companiesMatch(connection.company, job.company));
 }
 
 export function buildConnectionsByJobMap(
