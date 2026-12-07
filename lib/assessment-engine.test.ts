@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_USER_PROFILE, assessJob, classifyEvidenceConfidence, calculateCompatibility, calculateSkillFit,
   applyScheduleUpdate, clearJobSchedule, parseSalaryBounds, sortScheduledJobs,
-  nextConnectionStatus, validateVaultBackup, calculateTargetRoleAlignment, getJobClarificationQuestions, jobClarificationKey
+  nextConnectionStatus, validateVaultBackup, calculateTargetRoleAlignment, getJobClarificationQuestions, jobClarificationKey,
+  companiesMatch, findMatchingConnections, findJobsForConnection, assessJob
 } from './assessment-engine';
-import { Job, UserProfileAssessment } from './types';
+import { Job, UserProfileAssessment, LinkedInConnection } from './types';
 
 const role: Job = {
   id: 'role-1', title: 'Business Analyst', company: 'Northstar Advisory',
@@ -677,4 +678,47 @@ test('initial search defaults reflect practical Dhaka job-search constraints wit
   }
   assert.deepEqual(DEFAULT_USER_PROFILE.workAuthorizationCountries, undefined,
     'Residence must not be converted into a claim of work authorization.');
+});
+
+
+test('employer matching is consistent across job and network views and avoids empty or substring matches', () => {
+  const contact: LinkedInConnection = {
+    id: 'contact-1',
+    name: 'Sample Contact',
+    role: 'Business Development Manager',
+    company: 'Northstar Advisory Ltd.',
+    industry: 'Consulting & Advisory',
+    linkedinUrl: 'https://www.linkedin.com/in/sample-contact',
+    utility: 'Investigate',
+    selectedAction: 'Investigate',
+    actionStatus: 'To Investigate',
+    notes: '',
+    addedAt: '2026-12-01T00:00:00.000Z'
+  };
+  const emptyCompanyContact = { ...contact, id: 'contact-empty', company: '   ' };
+  const unrelatedContact = { ...contact, id: 'contact-unrelated', company: 'Mailroom Systems' };
+  const matchingJob = { ...role, id: 'role-matching', company: 'The Northstar Advisory' };
+  const unrelatedJob = { ...role, id: 'role-unrelated', company: 'Mailroom Systems' };
+
+  assert.equal(companiesMatch('Northstar Advisory Ltd.', 'The Northstar Advisory'), true);
+  assert.equal(companiesMatch('AI', 'Mailroom Systems'), false);
+  assert.equal(companiesMatch('', 'Northstar Advisory'), false);
+  assert.equal(companiesMatch('Northstar', 'Northstarship Labs'), false);
+
+  const matchingContacts = findMatchingConnections(matchingJob, [contact, emptyCompanyContact, unrelatedContact]);
+  assert.deepEqual(matchingContacts.map(item => item.id), ['contact-1']);
+  assert.deepEqual(findJobsForConnection(contact, [matchingJob, unrelatedJob]).map(item => item.id), ['role-matching']);
+  assert.deepEqual(findJobsForConnection(emptyCompanyContact, [matchingJob, unrelatedJob]), []);
+});
+
+test('network matches improve execution progress but never inflate the role-fit score', () => {
+  const withoutContacts = assessJob(role, calibratedProfile, 0);
+  const withContacts = assessJob(role, calibratedProfile, 2);
+
+  assert.equal(
+    withContacts.factorAssessment?.overallRating,
+    withoutContacts.factorAssessment?.overallRating
+  );
+  assert.ok(withContacts.workProgress.percent > withoutContacts.workProgress.percent);
+  assert.match(withContacts.decisionRationale.join(' '), /2 saved contact\(s\) share the employer name/);
 });
