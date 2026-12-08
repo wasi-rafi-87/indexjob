@@ -704,7 +704,14 @@ function evidenceStrength(signal: string, profile: UserProfileAssessment, jobId?
   const distinctSources = new Set(candidates.map(item => item.source)).size;
   const corroboration = Math.min(7, Math.max(0, distinctSources - 1) * 3);
   const strongest = candidates[0];
-  return { ...strongest, score: Math.min(99, strongest.score + corroboration), label: `${strongest.label}${distinctSources > 1 ? ` Corroborated by ${distinctSources} profile sources.` : ''}` };
+  const selfReportedCeiling: Record<string, number> = { Efficient: 88, Basic: 55, Learning: 32 };
+  const levelCeiling = structuredSkill ? (selfReportedCeiling[structuredSkill.proficiency] ?? 32) : 99;
+  const corroboratedScore = Math.min(99, strongest.score + corroboration);
+  const score = Math.min(corroboratedScore, levelCeiling);
+  const levelNote = structuredSkill && score < corroboratedScore
+    ? ` Your selected ${structuredSkill.proficiency} level limits this signal score to ${levelCeiling}/100.`
+    : '';
+  return { ...strongest, score, label: `${strongest.label}${distinctSources > 1 ? ` Corroborated by ${distinctSources} profile sources.` : ''}${levelNote}` };
 }
 
 function scoreTier(score: number): ScoreBreakdown['ratingTier'] {
@@ -754,7 +761,7 @@ export function calculateSkillFit(job: Job, profile: UserProfileAssessment): Sco
   const evidenceCoverage = Math.round(results.filter(item => item.evidence).length / results.length * 100);
   const jobQuality = postingCompleteness(job);
   const profileQuality = profileCompleteness(profile);
-  const convictionLevel: ScoreBreakdown['convictionLevel'] = jobQuality >= 65 && profileQuality >= 65 && evidenceCoverage >= 65 ? 'High' : jobQuality >= 40 && profileQuality >= 40 ? 'Moderate' : 'Guarded';
+  const convictionLevel: ScoreBreakdown['convictionLevel'] = jobQuality >= 65 && profileQuality >= 65 && evidenceCoverage >= 65 ? 'High' : jobQuality >= 40 && profileQuality >= 40 && evidenceCoverage >= 50 ? 'Moderate' : 'Guarded';
   const components = [
     ...(requiredRows.length ? [{ name: 'Required capabilities', weight: 70, pointsScored: mean(requiredRows)!, maxPoints: 100, feedback: `${requiredRows.filter(item => item.evidence).length}/${requiredRows.length} required signals are evidenced or explicitly answered. Missing required signals count as gaps; self-reported and academic evidence are graded below demonstrated outcomes.` }] : []),
     ...(preferredRows.length ? [{ name: 'Preferred capabilities', weight: 20, pointsScored: mean(preferredRows)!, maxPoints: 100, feedback: `${preferredRows.filter(item => item.evidence).length}/${preferredRows.length} preferred signals have profile support.` }] : []),
