@@ -63,7 +63,7 @@ export function mergeCvProfile(
       const key = item.name.trim().toLowerCase();
       const existing = all.findIndex(other => other.name.trim().toLowerCase() === key);
       if (existing < 0) all.push(item);
-      else if (all[existing].evidenceBasis === 'CV-listed' && item.evidenceBasis !== 'CV-listed') all[existing] = { ...all[existing], ...item };
+      // Existing skill-level choices are user calibration; a later CV import must not overwrite them.
       return all;
     }, [] as NonNullable<UserProfileAssessment['skillRecords']>),
     cvAdditionalSections: [...(current.cvAdditionalSections || []), ...(partial.cvAdditionalSections || [])].reduce((all, item) => {
