@@ -184,7 +184,7 @@ function ImpactDashboard({ jobs, connections, assessments, onNavigateToSchedule,
                   </span>
                   <span className="text-right">
                     <span className="block font-mono text-lg font-semibold tabular-nums">{score == null ? 'N/R' : score}<span className="text-[10px] text-[var(--muted-foreground)]">{score == null ? '' : '/10'}</span></span>
-                    <span className="block text-[9px] text-[var(--muted-foreground)]">{fit?.ratedFactorCount || 0}/10 factors</span>
+                    <span className="block text-[9px] text-[var(--muted-foreground)]">{fit?.ratedFactorCount || 0}/8 factors</span>
                   </span>
                   <span className="hidden min-w-0 sm:block">
                     <span className={'inline-flex max-w-full truncate rounded-full border px-2 py-1 text-[9px] font-medium ' + tone(row)}>{row.assessment.decisionLabel}</span>
@@ -223,7 +223,7 @@ function ImpactDashboard({ jobs, connections, assessments, onNavigateToSchedule,
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3 text-[10px]">
                 <span className={'rounded-full border px-2 py-1 ' + (selectedFit.eligibility.status === 'Potential blocker' ? 'border-rose-200 bg-rose-50 text-rose-800' : selectedFit.eligibility.status === 'Needs verification' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-[var(--border)] text-[var(--muted-foreground)]')}>{selectedFit.eligibility.status}</span>
-                <span className="text-[var(--muted-foreground)]">{selectedFit.ratedFactorCount}/10 factors evidenced · {selectedFit.confidence} confidence</span>
+                <span className="text-[var(--muted-foreground)]">{selectedFit.ratedFactorCount}/8 factors evidenced · {selectedFit.confidence} confidence</span>
               </div>
               {selectedPath && (
                 <div className="mt-4 rounded-xl bg-[var(--background)] p-3.5">
