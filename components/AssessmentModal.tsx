@@ -291,7 +291,7 @@ function AssessmentModalContent({
               <select value={profile.intendedStudyLevel||'Not specified'} onChange={e=>setProfile({...profile,intendedStudyLevel:e.target.value as UserProfileAssessment['intendedStudyLevel']})} className="rounded-lg border border-[#dce2ec] bg-white px-3 py-2 text-xs"><option>Not specified</option><option>Undergraduate</option><option>Masters</option><option>Doctoral</option></select>
             </div>
             <textarea rows={3} value={profile.cvSummary||''} onChange={e=>setProfile({...profile,cvSummary:e.target.value})} placeholder="CV summary / professional profile" className="w-full rounded-lg border border-[#dce2ec] bg-white px-3 py-2 text-xs"/>
-            <textarea rows={4} value={profile.workExperience||''} onChange={e=>setProfile({...profile,workExperience:e.target.value})} placeholder="Work experience and verified achievements" className="w-full rounded-lg border border-[#dce2ec] bg-white px-3 py-2 text-xs"/>
+            <textarea rows={4} value={profile.workExperience||''} onChange={e=>setProfile({...profile,workExperience:e.target.value})} placeholder="Work experience, responsibilities and scope" className="w-full rounded-lg border border-[#dce2ec] bg-white px-3 py-2 text-xs"/>
             <WorkHistoryEditor entries={profile.workHistory} onChange={workHistory=>setProfile(prev=>({...prev,workHistory}))}/>
           </div>
 
@@ -406,7 +406,7 @@ function AssessmentModalContent({
             </div>
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 space-y-2">
               <label className="block text-[11px] font-semibold text-slate-700">
-                Add a project, achievement, portfolio item, or proof of work
+                Add a project, portfolio item, or proof of work
               </label>
               <div className="flex gap-2">
                 <input
@@ -446,7 +446,7 @@ function AssessmentModalContent({
           <section className="space-y-3 pt-3 border-t border-slate-100">
             <div><p className="text-xs font-bold uppercase tracking-wider text-[#0b0f17]">4. Rich profile evidence</p><p className="mt-1 text-[10px] leading-4 text-slate-500">Add details that a short CV parser may miss. You can add and remove entries at any time; unverified facts should be left blank.</p></div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <ProfileListEditor title="Achievements & measurable outcomes" values={profile.achievements} onChange={values=>setProfile({...profile,achievements:values})} placeholder="e.g. Reduced turnaround time by 20%" helper="Actions, ownership, scale and outcomes strengthen evidence."/>
+              <ProfileListEditor title="Optional achievement notes (not scored)" values={profile.achievements} onChange={values=>setProfile({...profile,achievements:values})} placeholder="Optional personal record" helper="Kept as profile notes only; this field does not change job scores or assessment weights."/>
               <ProfileListEditor title="Awards & recognition" values={profile.awards} onChange={values=>setProfile({...profile,awards:values})} placeholder="Award name · issuer · year"/>
               <ProfileListEditor title="Publications & research" values={profile.publications} onChange={values=>setProfile({...profile,publications:values})} placeholder="Title · publisher / journal · year"/>
               <ProfileListEditor title="Volunteering & community work" values={profile.volunteering} onChange={values=>setProfile({...profile,volunteering:values})} placeholder="Organisation · role · contribution"/>
