@@ -121,7 +121,8 @@ function getProvider(lines: string[], _title: string): string {
 export function parseOpportunityFromText(rawText: string, options: { sourceUrl?: string; source?: 'URL' | 'Pasted text' | 'File' | 'Manual'; fileName?: string } = {}): Partial<Opportunity> {
   const text = clean(rawText).length ? rawText.replace(/\r/g,'') : '';
   const lines = text.split(/\n+/).map(clean).filter(Boolean);
-  const titleCandidate = lines.find(line => line.length > 8 && line.length < 150 && !/^(deadline|eligibility|requirements|apply by|provider|offered by)\b/i.test(line)) || '';
+  const labelledTitle = lines.find(line => /^(?:job title|position|role|opportunity title)\s*[:：-]/i.test(line));
+  const titleCandidate = (labelledTitle ? clean(labelledTitle.split(/[:：-]/).slice(1).join(':')) : '') || lines.find(line => line.length > 8 && line.length < 150 && line.split(/\s+/).length <= 18 && !/[.!?]$/.test(line) && !/^(deadline|eligibility|requirements|apply by|provider|offered by|company|employer|home|menu|sign in|log in|careers|jobs|search|about us|contact|privacy|terms)\b/i.test(line) && !/\s[|›>·]\s/.test(line)) || '';
   const kind = getKind(text);
   const amount = award(text);
   const awardPeriod = /per month|monthly stipend|monthly allowance/i.test(text) ? 'Monthly' : /per year|annually|annual stipend|annual allowance/i.test(text) ? 'Annual' : /one[- ]time|single payment|lump sum/i.test(text) ? 'One-time' : undefined;
