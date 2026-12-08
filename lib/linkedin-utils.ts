@@ -96,6 +96,27 @@ function looksLikePersonName(line: string): boolean {
   return words.length >= 2 && words.length <= 5 && words.every(word => /^[\p{L}][\p{L}'’.-]*$/u.test(word));
 }
 
+/** Derive a provisional display name from a public LinkedIn profile slug only. Never infer role or employer from the URL. */
+export function nameFromLinkedInProfileUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (!/(^|\\.)linkedin\\.com$/i.test(url.hostname)) return '';
+    const segments = url.pathname.split('/').filter(Boolean);
+    if (!['in', 'pub'].includes((segments[0] || '').toLowerCase())) return '';
+    let slug = decodeURIComponent(segments[1] || '');
+    slug = slug
+      .replace(/-[a-f0-9]{7,}$/i, '')
+      .replace(/-\\d{6,}$/, '')
+      .replace(/\\d{2,}$/, '')
+      .replace(/[._]+/g, '-');
+    const words = slug.split('-').filter(Boolean);
+    if (!words.length || words.length > 5 || words.some(word => /^\\d+$/.test(word))) return '';
+    return words.map(word => word.charAt(0).toLocaleUpperCase() + word.slice(1)).join(' ');
+  } catch {
+    return '';
+  }
+}
+
 /** Parse pasted LinkedIn page, profile card, or Sales Navigator collection text into editable fields. */
 export function parseLinkedInProfileContent(text: string, html = ''): LinkedInPastedProfile {
   const raw = [text, html].filter(Boolean).join('\n');
@@ -111,7 +132,7 @@ export function parseLinkedInProfileContent(text: string, html = ''): LinkedInPa
 
   let name = '';
   const nameIndex = lines.findIndex(looksLikePersonName);
-  if (nameIndex >= 0) name = lines[nameIndex];
+  if (nameIndex >= 0) name = lines[nameIndex];\n  else if (profileUrl) name = nameFromLinkedInProfileUrl(profileUrl);
 
   const candidates = lines.filter((line, index) => index !== nameIndex && line.length <= 180);
   const headline = candidates.find(line => /\b(?:at|@)\s+[\p{L}\d]/iu.test(line) || /[|•·]/.test(line))
