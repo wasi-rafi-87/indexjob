@@ -300,6 +300,8 @@ test('HTML extraction prefers JobPosting structured data for exact role and empl
       hiringOrganization: { '@type': 'Organization', name: 'Northstar Analytics' },
       description: '<p>Research markets, analyse customer behaviour and prepare reports.</p>',
       employmentType: 'FULL_TIME',
+      experienceRequirements: 'At least 2 years of market research experience',
+      baseSalary: { currency: 'USD', value: { minValue: 65000, maxValue: 80000 } },
       validThrough: '2027-01-15'
     }) +
     '</script></head><body><h1>Careers</h1></body></html>';
@@ -308,6 +310,9 @@ test('HTML extraction prefers JobPosting structured data for exact role and empl
   assert.equal(parsed.provider, 'Northstar Analytics');
   assert.equal(parsed.sourceUrl, 'https://jobs.example.org/role/123');
   assert.equal(parsed.deadline, '2027-01-15');
+  assert.equal(parsed.employmentType, 'FULL_TIME');
+  assert.equal(parsed.experienceRequirement, 'At least 2 years of market research experience');
+  assert.equal(parsed.salaryRange, 'USD 65000–80000');
   assert.match(parsed.description || '', /Research markets/);
 });
 
