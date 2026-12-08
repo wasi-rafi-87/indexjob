@@ -86,7 +86,7 @@ html[data-theme="dark"] ::selection { background:#e5e7eb; color:#000000; }
 /* Dark theme contrast pass: cover the utility palette used across cards, forms,
    network views and profile editors, not just the original slate subset. */
 html[data-theme="dark"] {
-  --background: #080c12;
+  --background: #000000;
   --foreground: #f3f6fb;
   --card: #111923;
   --card-foreground: #f3f6fb;
