@@ -13,7 +13,8 @@ import {
   JobClarificationAnswer,
   JobFitFactor,
   JobFitFactorAssessment,
-  JobEligibilityAssessment
+  JobEligibilityAssessment,
+  JobApplicationPathway
 } from './types';
 
 export const DEFAULT_ASSESSMENT_WEIGHTS: Record<AssessmentFactorId, number> = {
@@ -1065,6 +1066,78 @@ export function getProfileEvidenceGaps(profile: UserProfileAssessment): string[]
   return gaps;
 }
 
+function buildJobApplicationPathway(
+  job: Job,
+  profile: UserProfileAssessment,
+  factorAssessment: JobFitFactorAssessment,
+  hasHardPreferenceConflict: boolean
+): JobApplicationPathway {
+  const rating = factorAssessment.overallRating;
+  const eligibility = factorAssessment.eligibility;
+  const requiredQuestions = getJobClarificationQuestions(job, profile).filter(question => question.required);
+  const topGap = factorAssessment.factors
+    .filter(factor => factor.weight > 0 && (factor.rating === null || factor.rating <= 5))
+    .sort((a, b) => b.weight - a.weight || (a.rating ?? 0) - (b.rating ?? 0))[0];
+  const firstBlocker = eligibility.blockers[0];
+  const firstUncertainty = eligibility.uncertainties[0];
+  const hardConflict = factorAssessment.factors.find(factor =>
+    factor.id === 'careerAlignment' && factor.gaps.some(gap => /Matches an excluded (role|industry) preference:/i.test(gap))
+  )?.gaps.find(gap => /Matches an excluded (role|industry) preference:/i.test(gap));
+
+  let mode: JobApplicationPathway['mode'] = 'Validate evidence';
+  let applicationReadiness: JobApplicationPathway['applicationReadiness'] = 'Validate first';
+  let summary = 'Resolve the highest-impact unknown before spending time on a tailored application.';
+
+  if (hasHardPreferenceConflict || eligibility.status === 'Potential blocker') {
+    mode = 'Resolve blocker';
+    applicationReadiness = 'Blocked';
+    summary = 'A stated deal-breaker or potential eligibility blocker takes priority over the fit score.';
+  } else if (eligibility.status === 'Needs verification' || requiredQuestions.length > 0 || rating === null || factorAssessment.confidence === 'Low' || factorAssessment.confidence === 'Insufficient') {
+    mode = 'Validate evidence';
+    applicationReadiness = 'Validate first';
+    summary = 'The assessment needs job-specific confirmation or stronger evidence before this role should be prioritized.';
+  } else if ((rating ?? 0) >= 8 && (factorAssessment.confidence === 'High' || factorAssessment.confidence === 'Moderate')) {
+    mode = 'Prepare application';
+    applicationReadiness = 'Ready to prepare';
+    summary = 'The recorded evidence supports a focused application. Verify that the posting is still open, then tailor the strongest examples.';
+  } else if ((rating ?? 0) >= 5) {
+    mode = 'Bridge a stretch';
+    applicationReadiness = 'Build proof';
+    summary = 'This is a credible stretch. Build proof for the largest role-specific gap before investing heavily.';
+  } else {
+    mode = 'Validate evidence';
+    applicationReadiness = 'Build proof';
+    summary = 'Current evidence does not justify a high-effort application. Check whether the main capability gaps are genuinely bridgeable.';
+  }
+
+  const firstStep = hasHardPreferenceConflict
+    ? `Recheck the stated preference conflict first: ${hardConflict || 'confirm whether the excluded condition actually applies to this role.'}`
+    : firstBlocker
+      ? `Resolve the eligibility blocker before preparing documents: ${firstBlocker}`
+      : eligibility.status === 'Needs verification' && firstUncertainty
+        ? `Verify work location, authorization or other eligibility details: ${firstUncertainty}`
+        : requiredQuestions.length
+          ? `Answer the required job-specific question: “${requiredQuestions[0].label}”. These answers affect this job only and remain self-reported.`
+          : job.postedDaysAgo !== undefined && job.postedDaysAgo > 30
+            ? `Confirm the vacancy is still open; the saved posting age is ${job.postedDaysAgo} days.`
+            : 'Confirm the vacancy is still open and that the posting details match the employer’s current requirements.';
+
+  const secondStep = topGap
+    ? `Improve ${topGap.label.toLowerCase()}: ${topGap.gaps[0] || 'add a specific, truthful work or project example.'}`
+    : 'Choose the strongest directly evidenced responsibility or project outcome and map it to the employer’s required work.';
+
+  const applicationRoute = job.applyUrl
+    ? 'Use the saved direct application link after tailoring the evidence.'
+    : job.applicationEmail
+      ? `Use the employer’s saved application email after tailoring the evidence: ${job.applicationEmail}`
+      : job.sourceUrl
+        ? 'Open the saved source posting, confirm the application instructions and capture the official apply route.'
+        : 'Find and verify the employer’s official application route before investing in document preparation.';
+
+  const steps = unique([firstStep, secondStep, applicationRoute]).slice(0, 3);
+  return { mode, summary, steps, applicationReadiness };
+}
+
 /** Builds a role-specific decision view. Scores, evidence confidence and suggested actions are intentionally separate. */
 export function assessJob(job: Job, profile: UserProfileAssessment, matchingConnectionsCount = 0): JobAssessmentResult {
   const skillFit = calculateSkillFit(job, profile);
@@ -1103,6 +1176,7 @@ export function assessJob(job: Job, profile: UserProfileAssessment, matchingConn
   else if (rating >= 8) decisionLabel = 'Priority application';
   else if (rating >= 6) decisionLabel = 'Credible stretch';
   const decisionSummary = `${decisionLabel}: ${rating === null ? 'Not enough evidence to rate' : `${rating}/10 · ${factorAssessment.overallLabel}`}. ${factorAssessment.ratedFactorCount} of ${factorAssessment.totalFactors} factors have evidence (${factorAssessment.weightedFactorCount ?? factorAssessment.ratedFactorCount} enabled). Evidence confidence is ${factorAssessment.confidence.toLowerCase()}. Eligibility: ${factorAssessment.eligibility.status.toLowerCase()}.`;
+  const applicationPathway = buildJobApplicationPathway(job, profile, factorAssessment, hasHardPreferenceConflict);
   let strategicAction: JobAssessmentResult['strategicAction'] = 'Schedule Tailored Prep';
   if (decisionLabel === 'Priority application') strategicAction = 'Apply Immediately';
   else if (decisionLabel === 'Build capability evidence first') strategicAction = 'Address Skill Gap First';
@@ -1112,6 +1186,7 @@ export function assessJob(job: Job, profile: UserProfileAssessment, matchingConn
     workProgress: computeWorkProgress(job, matchingConnectionsCount), strategicAction,
     calculatedAt: new Date().toISOString(), evidenceConfidence: factorAssessment.confidence === 'Insufficient' ? 'Insufficient' : factorAssessment.confidence === 'High' ? 'High' : factorAssessment.confidence === 'Moderate' ? 'Moderate' : 'Low', evidenceCoverage,
     decisionLabel, decisionSummary, decisionRationale, nextActions: unique([...factorAssessment.nextActions, ...nextActions]),
+    applicationPathway,
     factorAssessment
   };
 }
