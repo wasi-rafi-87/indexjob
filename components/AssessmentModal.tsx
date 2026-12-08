@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { UserProfileAssessment, ProfileCustomField } from '@/lib/types';
-import { ASSESSMENT_FACTOR_DEFINITIONS, DEFAULT_ASSESSMENT_WEIGHTS } from '@/lib/assessment-engine';
+import { ASSESSMENT_FACTOR_DEFINITIONS, DEFAULT_ASSESSMENT_WEIGHTS, normalizeAssessmentWeights } from '@/lib/assessment-engine';
 import ProfileListEditor from './ProfileListEditor';
 import WorkHistoryEditor from './WorkHistoryEditor';
 import ProfileSkillsStudio from './ProfileSkillsStudio';
@@ -72,7 +72,7 @@ function AssessmentModalContent({
   onClose,
   onSaveProfile
 }: Omit<AssessmentModalProps, 'isOpen'>) {
-  const [profile, setProfile] = useState<UserProfileAssessment>(() => ({ ...currentProfile }));
+  const [profile, setProfile] = useState<UserProfileAssessment>(() => ({ ...currentProfile, assessmentWeights: normalizeAssessmentWeights(currentProfile.assessmentWeights) }));
   const [savedToast, setSavedToast] = useState(false);
   const [primarySkillDraft, setPrimarySkillDraft] = useState('');
   const [secondarySkillDraft, setSecondarySkillDraft] = useState('');
@@ -447,11 +447,9 @@ function AssessmentModalContent({
             <div><p className="text-xs font-bold uppercase tracking-wider text-[#0b0f17]">4. Rich profile evidence</p><p className="mt-1 text-[10px] leading-4 text-slate-500">Add details that a short CV parser may miss. You can add and remove entries at any time; unverified facts should be left blank.</p></div>
             <div className="grid gap-3 sm:grid-cols-2">
               <ProfileListEditor title="Achievements & measurable outcomes" values={profile.achievements} onChange={values=>setProfile({...profile,achievements:values})} placeholder="e.g. Reduced turnaround time by 20%" helper="Actions, ownership, scale and outcomes strengthen evidence."/>
-              <ProfileListEditor title="Certifications & credentials" values={profile.certifications} onChange={values=>setProfile({...profile,certifications:values})} placeholder="e.g. Google Analytics Certificate"/>
               <ProfileListEditor title="Awards & recognition" values={profile.awards} onChange={values=>setProfile({...profile,awards:values})} placeholder="Award name · issuer · year"/>
               <ProfileListEditor title="Publications & research" values={profile.publications} onChange={values=>setProfile({...profile,publications:values})} placeholder="Title · publisher / journal · year"/>
               <ProfileListEditor title="Volunteering & community work" values={profile.volunteering} onChange={values=>setProfile({...profile,volunteering:values})} placeholder="Organisation · role · contribution"/>
-              <ProfileListEditor title="Training, courses & workshops" values={profile.training} onChange={values=>setProfile({...profile,training:values})} placeholder="Course / workshop · provider · year"/>
               <ProfileListEditor title="Interests & specialist domains" values={profile.interests} onChange={values=>setProfile({...profile,interests:values})} placeholder="e.g. Financial inclusion, AI governance"/>
               <ProfileListEditor title="Additional CV information" values={profile.additionalInformation} onChange={values=>setProfile({...profile,additionalInformation:values})} placeholder="Any useful detail not captured above"/>
               <ProfileListEditor title="Industry experience" values={profile.industryExperience} onChange={values=>setProfile({...profile,industryExperience:values})} placeholder="e.g. Banking, consulting, real estate"/>
@@ -470,11 +468,25 @@ function AssessmentModalContent({
           </section>
 
           <section className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3">
-            <div><p className="text-xs font-bold uppercase tracking-wider text-[#0b0f17]">5. Configure assessment weights</p><p className="mt-1 text-[10px] leading-4 text-slate-500">Each factor is rated 1–10. Set a weight from 0–30 to reduce or emphasize a factor. The engine normalizes the active weights automatically; a weight of 0 excludes that factor from the overall rating but it remains visible.</p></div>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#0b0f17]">5. Configure assessment weights</p>
+              <p className="mt-1 text-[10px] leading-4 text-slate-600">Work & Eligibility is checked first as a YES / NO gate and is not a score weight. These eight saved priorities then control the influence of each factor for every job. Each selection is an exact multiplier, not a decorative chart.</p>
+            </div>
             <div className="grid gap-2 sm:grid-cols-2">
               {ASSESSMENT_FACTOR_DEFINITIONS.map(factor=>{
-                const weight = profile.assessmentWeights?.[factor.id] ?? DEFAULT_ASSESSMENT_WEIGHTS[factor.id];
-                return <div key={factor.id} className="rounded-lg border border-blue-100 bg-white p-2.5"><div className="flex items-center justify-between gap-2"><label htmlFor={`weight-${factor.id}`} className="text-[10px] font-semibold text-[#0b0f17]">{factor.label}</label><span className="font-mono text-[10px] font-bold tabular-nums text-blue-800">{weight}</span></div><input id={`weight-${factor.id}`} type="range" min={0} max={30} step={1} value={weight} onChange={e=>setProfile(prev=>({...prev,assessmentWeights:{...DEFAULT_ASSESSMENT_WEIGHTS,...(prev.assessmentWeights||{}),[factor.id]:Number(e.target.value)}}))} className="mt-2 w-full accent-blue-700"/><p className="mt-1 text-[9px] leading-4 text-slate-500">{factor.definition}</p></div>;
+                const weight = normalizeAssessmentWeights(profile.assessmentWeights)[factor.id];
+                const levels = [{value:1,label:'Minimal'},{value:2,label:'Light'},{value:3,label:'Standard'},{value:4,label:'High'},{value:5,label:'Critical'}];
+                return <div key={factor.id} className="rounded-lg border border-blue-100 bg-white p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-[#0b0f17]">{factor.label}</span>
+                    <span className="font-mono text-[10px] font-bold tabular-nums text-blue-800">×{weight}</span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-5 gap-1" role="group" aria-label={`Priority for ${factor.label}`}>
+                    {levels.map(level=><button key={level.value} type="button" aria-label={`${factor.label}: ${level.value}, ${level.label}`} aria-pressed={weight===level.value} onClick={()=>setProfile(prev=>({...prev,assessmentWeights:{...normalizeAssessmentWeights(prev.assessmentWeights),[factor.id]:level.value}}))} className={`rounded-md border px-1 py-2 text-[10px] font-semibold transition-colors ${weight===level.value?'border-blue-700 bg-blue-700 text-white':'border-slate-200 bg-white text-slate-600 hover:border-blue-400'}`}>{level.value}</button>)}
+                  </div>
+                  <div className="mt-1 flex justify-between text-[8px] text-slate-500"><span>Minimal</span><span>Critical</span></div>
+                  <p className="mt-2 text-[9px] leading-4 text-slate-600">{factor.definition}</p>
+                </div>;
               })}
             </div>
             <button type="button" onClick={()=>setProfile(prev=>({...prev,assessmentWeights:{...DEFAULT_ASSESSMENT_WEIGHTS}}))} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-[10px] font-semibold text-blue-800">Restore recommended weights</button>
