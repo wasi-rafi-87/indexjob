@@ -1,18 +1,10 @@
 'use client';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import {
-  Opportunity, OpportunityAssessment, OpportunityKind, OpportunityStage, OpportunityAction,
-  FundingCoverage, UserProfileAssessment
-} from '@/lib/types';
-import { assessOpportunity } from '@/lib/opportunity-engine';
+
+import React, { useMemo, useRef, useState } from 'react';
+import { Opportunity, OpportunityStage, UserProfileAssessment } from '@/lib/types';
 import { OPPORTUNITY_UPLOAD_MAX_BYTES } from '@/lib/upload-limits';
-import { parseOpportunityFromHtml, parseOpportunityFromText } from '@/lib/opportunity-parser';
-import {
-  Award, CalendarClock, ChevronDown, CircleDollarSign, ClipboardList, ExternalLink,
-  Flag, GraduationCap, GripVertical, Link2, LoaderCircle, Pencil, Plus, Search,
-  ShieldAlert, Trash2, Upload, X
-} from 'lucide-react';
+import { parseOpportunityFromText } from '@/lib/opportunity-parser';
+import { ExternalLink, FileUp, GripVertical, Link2, LoaderCircle, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 
 interface Props {
   opportunities: Opportunity[];
@@ -25,120 +17,289 @@ interface Props {
   openOpportunityId?: string | null;
   onClearOpenOpportunity?: () => void;
 }
-const STAGES: {id: OpportunityStage; label:string}[] = [
-  {id:'discovered',label:'Discovered'}, {id:'shortlisted',label:'Shortlisted'}, {id:'preparing',label:'Preparing'}, {id:'submitted',label:'Submitted'}
+const STAGES: { id: OpportunityStage; label: string }[] = [
+  { id: 'discovered', label: 'Inbox' },
+  { id: 'shortlisted', label: 'Saved' },
+  { id: 'preparing', label: 'In progress' },
+  { id: 'submitted', label: 'Submitted' }
 ];
-const KINDS: OpportunityKind[] = ['Scholarship','Fellowship','Grant','Startup Funding','Accelerator','Competition','Research Funding','Other'];
-const COVERAGE: FundingCoverage[] = ['Fully funded','Tuition only','Partial funding','Living stipend','Fixed award','Equity investment','In-kind support','Not stated'];
-const ACTIONS: OpportunityAction[] = ['Eligibility Review','Research Provider','Prepare Application','Draft Essay / Proposal','Request Recommendation','Submit Application','Follow Up'];
-const dateLabel = (value?:string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'Not stated';
-const dayCount=(value?:string)=>{if(!value)return null;const d=new Date(`${value}T00:00:00`);if(!Number.isFinite(d.getTime()))return null;const n=new Date();n.setHours(0,0,0,0);return Math.round((d.getTime()-n.getTime())/86400000)};
-const defaultDraft=():Partial<Opportunity>=>({title:'',provider:'',kind:'Scholarship',country:'Not stated',deliveryMode:'Not stated',eligibleCountries:[],eligibleCountriesBasis:'Unclear',targetFields:[],targetLevels:[],eligibilityCriteria:[],applicationRequirements:[],benefits:[],fundingCoverage:'Not stated',description:'',stage:'discovered'});
+const today = () => new Date().toISOString().slice(0, 10);
+const blankDraft = (): Partial<Opportunity> => ({
+  title: '', provider: 'Not identified', kind: 'Other', country: 'Not stated', deliveryMode: 'Not stated',
+  eligibleCountries: [], eligibleCountriesBasis: 'Unclear', targetFields: [], targetLevels: [],
+  eligibilityCriteria: [], applicationRequirements: [], benefits: [], fundingCoverage: 'Not stated',
+  description: '', stage: 'discovered'
+});
+const normalizeUrl = (value: string) => {
+  const raw = value.trim();
+  if (!raw) return '';
+  const candidate = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
+  try {
+    const parsed = new URL(candidate);
+    return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed.toString() : '';
+  } catch { return ''; }
+};
+const shortSource = (value?: string) => {
+  if (!value) return '';
+  try { return new URL(value).hostname.replace(/^www\./, ''); } catch { return value; }
+};
 
-const OpportunitiesView = React.memo(function OpportunitiesView({opportunities,profile,onAddOpportunity,onUpdateOpportunity,onDeleteOpportunity,onScheduleOpportunity,onUnscheduleOpportunity,openOpportunityId,onClearOpenOpportunity}:Props){
- const [query,setQuery]=useState('');
- const [kindFilter,setKindFilter]=useState<OpportunityKind|'All'>('All');
- const [stageFilter,setStageFilter]=useState<OpportunityStage|'All'>('All');
- const [dragOver,setDragOver]=useState(false);
- const [intakeOpen,setIntakeOpen]=useState(false);
- const [editingId,setEditingId]=useState<string|null>(null);
- const [selectedId,setSelectedId]=useState<string|null>(null);
- const [draft,setDraft]=useState<Partial<Opportunity>>(defaultDraft());
- const [mode,setMode]=useState<'paste'|'url'|'manual'>('paste');
- const [rawText,setRawText]=useState('');
- const [url,setUrl]=useState('');
- const [busy,setBusy]=useState(false);
- const [feedback,setFeedback]=useState<{type:'success'|'warning'|'error';message:string}|null>(null);
- const [completedExpanded,setCompletedExpanded]=useState(false);
- const fileInput=useRef<HTMLInputElement>(null);
- const handleOpportunityDragStart=React.useCallback((e:React.DragEvent,opportunityId:string)=>{
-   e.dataTransfer.setData('text/plain',opportunityId);
-   e.dataTransfer.setData('application/x-opportunity-id',opportunityId);
-   e.dataTransfer.effectAllowed='move';
- },[]);
- useEffect(()=>{if(openOpportunityId){setSelectedId(openOpportunityId);onClearOpenOpportunity?.()}},[openOpportunityId,onClearOpenOpportunity]);
- const opportunityAssessmentCacheRef=useRef(new WeakMap<Opportunity,{profile:UserProfileAssessment;dayKey:string;result:OpportunityAssessment}>());
- const assessmentDayKey=(()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`})();
- const assessmentNow=useMemo(()=>new Date(),[assessmentDayKey]);
- const analyses=useMemo(()=>{
-   const result:Record<string,OpportunityAssessment>={};
-   opportunities.forEach(opportunity=>{
-     const cached=opportunityAssessmentCacheRef.current.get(opportunity);
-     if(cached&&cached.profile===profile&&cached.dayKey===assessmentDayKey){result[opportunity.id]=cached.result;return}
-     const assessment=assessOpportunity(opportunity,profile,assessmentNow);
-     opportunityAssessmentCacheRef.current.set(opportunity,{profile,dayKey:assessmentDayKey,result:assessment});
-     result[opportunity.id]=assessment;
-   });
-   return result;
- },[opportunities,profile,assessmentDayKey,assessmentNow]);
- const selected=opportunities.find(o=>o.id===selectedId)||null;
- const filtered=useMemo(()=>opportunities.filter(o=>(kindFilter==='All'||o.kind===kindFilter)&&(stageFilter==='All'||o.stage===stageFilter)&&(!query||`${o.title} ${o.provider} ${o.kind} ${o.country} ${o.targetFields.join(' ')} ${o.description}`.toLowerCase().includes(query.toLowerCase()))),[opportunities,kindFilter,stageFilter,query]);
- const filteredByStage=useMemo(()=>{
-   const grouped:Record<OpportunityStage,Opportunity[]>={discovered:[],shortlisted:[],preparing:[],submitted:[],awarded:[],closed:[]};
-   filtered.forEach(opportunity=>grouped[opportunity.stage]?.push(opportunity));
-   return grouped;
- },[filtered]);
- const activeCount=opportunities.filter(o=>!['awarded','closed'].includes(o.stage)).length;
- const scheduledCount=opportunities.filter(o=>Boolean(o.scheduledData)).length;
- const ranked=useMemo(()=>[...opportunities].filter(o=>analyses[o.id]?.score!==null).sort((a,b)=>(analyses[b.id]?.score??0)-(analyses[a.id]?.score??0)),[opportunities,analyses]);
- const updateDraft=(key:keyof Opportunity,value:unknown)=>setDraft(prev=>({...prev,[key]:value}));
- const openAdd=()=>{setEditingId(null);setDraft(defaultDraft());setRawText('');setUrl('');setMode('paste');setFeedback(null);setIntakeOpen(true)};
- const openEdit=(op:Opportunity)=>{setEditingId(op.id);setDraft({...op});setRawText(op.description);setUrl(op.sourceUrl||'');setMode('manual');setFeedback(null);setIntakeOpen(true)};
- const commit=(data:Partial<Opportunity>)=>{
-   if(editingId){const current=opportunities.find(o=>o.id===editingId);if(current){onUpdateOpportunity({...current,...data,id:current.id,addedAt:current.addedAt});setSelectedId(current.id)}}
-   else {const saved=onAddOpportunity(data);setSelectedId(saved.id)}
-   setIntakeOpen(false);setFeedback(null);
- };
- const parseText=()=>{if(!rawText.trim()){setFeedback({type:'error',message:'Paste the opportunity details first.'});return}const parsed=parseOpportunityFromText(rawText,{sourceUrl:url||undefined,source:'Pasted text'});setDraft(prev=>({...prev,...parsed,sourceUrl:url||parsed.sourceUrl,evidence:{...parsed.evidence,source:'Pasted text'}}));setFeedback({type:'success',message:'Extracted a first-pass opportunity record. Review and correct the details below before saving.'});setMode('manual')};
- const fetchUrl=async(targetUrl:string=url)=>{
-   const typedTarget=targetUrl.trim();
-   if(!typedTarget)return;
-   const normalizedTarget=/^https?:\/\//i.test(typedTarget)?typedTarget:`https://${typedTarget}`;
-   setBusy(true);setFeedback(null);
-   try{
-     const res=await fetch('/api/fetch-opportunity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:normalizedTarget})});
-     const data=await res.json();
-     if(!res.ok)throw new Error(data.error||'Could not fetch source.');
-     const preserved=editingId?{id:draft.id,addedAt:draft.addedAt,stage:draft.stage,scheduledData:draft.scheduledData}:{};
-     const sourceUrl=data.opportunity?.sourceUrl||normalizedTarget;
-     setDraft({...defaultDraft(),...preserved,...(data.opportunity||{}),sourceUrl,applicationUrl:data.opportunity?.applicationUrl});
-     setUrl(sourceUrl);
-     setMode('manual');
-     setFeedback({type:data.status==='fetched_url'?'success':'warning',message:data.warning||'Source retrieved. Verify every field against the official opportunity page before saving.'});
-   }catch(e){setFeedback({type:'error',message:e instanceof Error?e.message:'Could not fetch source.'})}
-   finally{setBusy(false)}
- };
- const ingestFile=async(file:File,stage:OpportunityStage='discovered')=>{const supported=/\.(pdf|docx|txt|md|html?|csv)$/i.test(file.name);if(!supported){setFeedback({type:'error',message:'Use a PDF, DOCX, TXT, MD, HTML or CSV file.'});return}if(!file.size){setFeedback({type:'error',message:'The selected file is empty.'});return}if(file.size>OPPORTUNITY_UPLOAD_MAX_BYTES){setFeedback({type:'error',message:'Opportunity files must be 4 MB or smaller on this deployment. Compress the PDF or paste the source text instead.'});return}setBusy(true);try{const form=new FormData();form.append('file',file);const res=await fetch('/api/parse-opportunity',{method:'POST',body:form});const data=await res.json();if(!res.ok)throw new Error(data.error||'File parsing failed.');const saved=onAddOpportunity({...data.opportunity,stage,evidence:{...data.opportunity?.evidence,source:'File'}});setSelectedId(saved.id);setFeedback({type:'success',message:'Opportunity imported. Open its analysis to verify the extracted facts and eligibility.'});}catch(e){setFeedback({type:'error',message:e instanceof Error?e.message:'Could not parse this file.'})}finally{setBusy(false)}};
- const ingestUrl=async(value:string,stage:OpportunityStage='discovered')=>{setBusy(true);try{const res=await fetch('/api/fetch-opportunity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:value})});const data=await res.json();if(!res.ok)throw new Error(data.error||'URL import failed.');const saved=onAddOpportunity({...data.opportunity,sourceUrl:data.opportunity?.sourceUrl||value,applicationUrl:data.opportunity?.applicationUrl,stage});setSelectedId(saved.id);setFeedback({type:data.status==='fetched_url'?'success':'warning',message:data.warning||'Opportunity imported. Verify details before relying on the score.'})}catch(e){setFeedback({type:'error',message:e instanceof Error?e.message:'URL import failed.'})}finally{setBusy(false)}};
- const handleDrop=async(e:React.DragEvent,stage:OpportunityStage)=>{e.preventDefault();e.stopPropagation();setDragOver(false);const files=Array.from(e.dataTransfer.files||[]);if(files.length){for(const file of files)await ingestFile(file,stage);return}const uri=e.dataTransfer.getData('text/uri-list').split(/\r?\n/).map(x=>x.trim()).find(x=>x&&!x.startsWith('#'))||'';const plain=e.dataTransfer.getData('text/plain').trim();const html=e.dataTransfer.getData('text/html');const opportunityId=plain.startsWith('opp-')?plain:'';if(opportunityId){const op=opportunities.find(o=>o.id===opportunityId);if(op)onUpdateOpportunity({...op,stage});return}const plainUrl=plain.match(/https?:\/\/[^\s<>\"']+/i)?.[0]?.replace(/[),.;]+$/g,'')||'';const htmlUrl=html.match(/<a\b[^>]*href=[\"'](https?:\/\/[^\"']+)[\"']/i)?.[1]||'';const plainIsOnlyUrl=/^https?:\/\/\S+$/i.test(plain);const externalUrl=/^https?:\/\//i.test(uri)?uri:plainIsOnlyUrl?plain:/^https?:\/\//i.test(htmlUrl)&&plain.length===0?htmlUrl:'';if(externalUrl){await ingestUrl(externalUrl,stage);return}const useRichHtml=html.length>40;const text=plain.length>40?plain:(useRichHtml?html:'');if(text.length>40){const parsed=useRichHtml?parseOpportunityFromHtml(html):parseOpportunityFromText(text,{source:'Pasted text'});const saved=onAddOpportunity({...parsed,stage});setSelectedId(saved.id);return}setFeedback({type:'warning',message:'Drop a public opportunity URL, a copied description, or a PDF/DOCX/TXT/HTML file.'})};
- const saveManual=()=>{const title=String(draft.title||'').trim();if(!title){setFeedback({type:'error',message:'Add an opportunity title before saving.'});return}const normalize=(value?:string)=>{if(!value?.trim())return undefined;try{const candidate=/^https?:\/\//i.test(value.trim())?value.trim():`https://${value.trim()}`;const parsed=new URL(candidate);return ['http:','https:'].includes(parsed.protocol)&&!parsed.username&&!parsed.password?parsed.toString():undefined}catch{return undefined}};const source=normalize(url||draft.sourceUrl);const application=normalize(draft.applicationUrl);if((url||draft.sourceUrl)&&!source){setFeedback({type:'error',message:'The official source URL is invalid. Use a valid http:// or https:// address.'});return}if(draft.applicationUrl&&!application){setFeedback({type:'error',message:'The application URL is invalid. Use a valid http:// or https:// address.'});return}const list=(value:unknown)=>Array.isArray(value)?(value as string[]).map(x=>String(x).trim()).filter(Boolean):String(value||'').split(/\r?\n|,/).map(x=>x.trim()).filter(Boolean);commit({...draft,title,provider:String(draft.provider||'Provider not identified').trim(),kind:(draft.kind||'Other') as OpportunityKind,eligibilityCriteria:list(draft.eligibilityCriteria),applicationRequirements:list(draft.applicationRequirements),targetFields:list(draft.targetFields),eligibleCountries:list(draft.eligibleCountries),targetLevels:list(draft.targetLevels),benefits:list(draft.benefits),fundingCoverage:(draft.fundingCoverage||'Not stated') as FundingCoverage,sourceUrl:source,applicationUrl:application,evidence:{...draft.evidence,source:draft.evidence?.source||'Manual'}})};
- const move=(op:Opportunity,stage:OpportunityStage)=>onUpdateOpportunity({...op,stage});
- const completed=filtered.filter(o=>['awarded','closed'].includes(o.stage));
- return <div className="mx-auto w-full max-w-[1380px] space-y-5 py-4">
-  <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="label-mono text-[var(--muted-foreground)]">Funding & opportunity pipeline</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">Opportunities</h1><p className="mt-1 max-w-3xl text-sm text-[var(--muted-foreground)]">Track scholarships, fellowships, grants, startup funding, accelerators and competitions alongside your career pipeline, with a dedicated eligibility and funding analysis.</p></div><button onClick={openAdd} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--primary-foreground)]"><Plus size={15}/> Add opportunity</button></header>
-  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Active opportunities" value={String(activeCount)} detail="Not awarded or closed" icon={<Award size={16}/>} /><Metric label="Shortlisted" value={String(opportunities.filter(o=>o.stage==='shortlisted').length)} detail="Worth deeper review" icon={<Flag size={16}/>} /><Metric label="Scheduled tasks" value={String(scheduledCount)} detail="Shared with the main Schedule" icon={<CalendarClock size={16}/>} /><Metric label="Deadlines within 14 days" value={String(opportunities.filter(o=>{const d=dayCount(o.deadline);return d!==null&&d>=0&&d<=14}).length)} detail="Check document and referee lead times" icon={<ShieldAlert size={16}/>} /></div>
-  <section onDragOver={e=>{e.preventDefault();setDragOver(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDragOver(false)}} onDrop={e=>handleDrop(e,'discovered')} className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${dragOver?'border-blue-500 bg-blue-500/10':'border-[var(--border)] bg-[var(--card)]'}`}>
-    <div className="mx-auto flex max-w-2xl flex-col items-center gap-2"><div className="rounded-full bg-[var(--muted)] p-3"><Upload size={20}/></div><h2 className="text-sm font-semibold">Drop an opportunity here</h2><p className="text-xs leading-5 text-[var(--muted-foreground)]">Drop a scholarship/funding URL, a copied description, or a PDF, DOCX, TXT, MD or HTML file (4 MB maximum). Details are parsed as a draft; verify official eligibility, award and deadline before acting.</p><div className="flex flex-wrap justify-center gap-2"><button onClick={()=>fileInput.current?.click()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Choose file</button><button onClick={openAdd} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Paste / enter URL</button></div><input ref={fileInput} type="file" accept=".pdf,.docx,.txt,.md,.html,.htm,.csv" className="hidden" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void ingestFile(f)}}/></div>
-  </section>
-  {feedback&&<div role="status" className={`rounded-xl border px-3 py-2.5 text-xs ${feedback.type==='error'?'border-rose-300 bg-rose-50 text-rose-900':feedback.type==='warning'?'border-amber-300 bg-amber-50 text-amber-900':'border-emerald-300 bg-emerald-50 text-emerald-900'}`}>{feedback.message}<button onClick={()=>setFeedback(null)} className="ml-2 underline">Dismiss</button></div>}
-  <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 sm:flex-row"><div className="relative min-w-0 flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search providers, scholarships, funding, fields…" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] py-2 pl-9 pr-3 text-sm"/></div><select value={kindFilter} onChange={e=>setKindFilter(e.target.value as OpportunityKind|'All')} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="All">All types</option>{KINDS.map(k=><option key={k}>{k}</option>)}</select><select value={stageFilter} onChange={e=>setStageFilter(e.target.value as OpportunityStage|'All')} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="All">All stages</option>{['discovered','shortlisted','preparing','submitted','awarded','closed'].map(s=><option key={s} value={s}>{s[0].toUpperCase()+s.slice(1)}</option>)}</select>{(query||kindFilter!=='All'||stageFilter!=='All')&&<button onClick={()=>{setQuery('');setKindFilter('All');setStageFilter('All')}} className="px-2 text-xs underline">Clear</button>}</div>
-  <div className="grid gap-4 xl:grid-cols-4">{STAGES.map(stage=>{const list=filteredByStage[stage.id];return <section key={stage.id} onDragOver={e=>{if(e.dataTransfer.types.includes('text/plain')||e.dataTransfer.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='move'}}} onDrop={e=>handleDrop(e,stage.id)} className="min-w-0"><div className="mb-2 flex items-center justify-between"><h2 className="label-mono text-[var(--muted-foreground)]">{stage.label}</h2><span className="font-mono text-xs">{list.length}</span></div><div className="min-h-[230px] space-y-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)]/60 p-2">{list.map(op=><OpportunityCard key={op.id} opportunity={op} assessment={analyses[op.id]} onSelect={setSelectedId} onSchedule={onScheduleOpportunity} onDragStart={handleOpportunityDragStart}/>)}{list.length===0&&<button onClick={openAdd} className="flex min-h-[160px] w-full flex-col items-center justify-center gap-2 rounded-lg p-4 text-xs text-[var(--muted-foreground)]"><Plus size={17}/>Drop or add an opportunity</button>}</div></section>})}</div>
-  {completed.length>0&&<section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3"><button onClick={()=>setCompletedExpanded(v=>!v)} className="flex w-full items-center justify-between text-sm font-semibold"><span>Completed / closed · {completed.length}</span><ChevronDown size={16} className={completedExpanded?'rotate-180 transition-transform':'transition-transform'}/></button>{completedExpanded&&<div className="mt-3 grid gap-2 sm:grid-cols-2">{completed.map(o=><button key={o.id} onClick={()=>setSelectedId(o.id)} className="rounded-lg border border-[var(--border)] p-3 text-left"><span className="block text-sm font-medium">{o.title}</span><span className="text-xs text-[var(--muted-foreground)]">{o.provider} · {o.stage}</span></button>)}</div>}</section>}
-  {ranked.length>0&&<section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-3"><div><p className="label-mono text-[var(--muted-foreground)]">Profile-aware comparison</p><h2 className="text-lg font-semibold">Which opportunities deserve effort?</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Scores combine eligibility alignment, background relevance, funding coverage, deadline feasibility and application readiness. Unknown dimensions are neutral-calibrated and lower evidence confidence; they are never treated as verified eligibility.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[1060px] text-left text-xs"><thead><tr className="border-b border-[var(--border)] text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]"><th className="pb-2 pr-3">Opportunity</th><th className="pb-2 pr-3">Score</th><th className="pb-2 pr-3">Eligibility</th><th className="pb-2 pr-3">Background</th><th className="pb-2 pr-3">Funding</th><th className="pb-2 pr-3">Deadline</th><th className="pb-2 pr-3">Readiness</th><th className="pb-2">Evidence</th></tr></thead><tbody>{ranked.map((op,i)=>{const a=analyses[op.id];return <tr key={op.id} className="border-b border-[var(--border)]/70 last:border-0"><td className="py-3 pr-3"><button onClick={()=>setSelectedId(op.id)} className="text-left font-semibold hover:underline">{i+1}. {op.title}</button><p className="text-[10px] text-[var(--muted-foreground)]">{op.provider} · {op.kind}</p></td><td className="py-3 pr-3 font-mono font-semibold">{a.score===null?'N/A':`${a.score}/100`}</td><td className="py-3 pr-3">{scoreText(a,'Eligibility alignment')}</td><td className="py-3 pr-3">{scoreText(a,'Background relevance')}</td><td className="py-3 pr-3"><span className="block">{op.awardAmountRaw||op.fundingCoverage}</span><span className="text-[10px] text-[var(--muted-foreground)]">{scoreText(a,'Funding coverage')}</span></td><td className="py-3 pr-3">{op.deadline?dateLabel(op.deadline):'Not stated'}</td><td className="py-3 pr-3">{scoreText(a,'Application readiness')}</td><td className="py-3"><span className="rounded-full border border-[var(--border)] px-2 py-1 text-[10px]">{a.confidence} · {a.coverage}%</span></td></tr>})}</tbody></table></div></section>}
-  {intakeOpen&&<IntakeDialog draft={draft} setDraft={setDraft} mode={mode} setMode={setMode} rawText={rawText} setRawText={setRawText} url={url} setUrl={setUrl} busy={busy} feedback={feedback} onParse={parseText} onFetch={fetchUrl} onSave={saveManual} onClose={()=>setIntakeOpen(false)} editing={Boolean(editingId)}/>}
-  <AnimatePresence>{selected&&<OpportunityDetail opportunity={selected} assessment={analyses[selected.id]} onClose={()=>setSelectedId(null)} onEdit={()=>openEdit(selected)} onSchedule={()=>onScheduleOpportunity(selected)} onDelete={()=>{onDeleteOpportunity(selected.id);setSelectedId(null)}} onStage={stage=>move(selected,stage)} onUnschedule={()=>onUnscheduleOpportunity(selected.id)}/>}</AnimatePresence>
- </div>
+const OpportunityCard = React.memo(function OpportunityCard({ opportunity, onEdit, onDelete, onSchedule, onMove, onDragStart }: {
+  opportunity: Opportunity;
+  onEdit: (item: Opportunity) => void;
+  onDelete: (id: string) => void;
+  onSchedule: (item: Opportunity) => void;
+  onMove: (item: Opportunity, stage: OpportunityStage) => void;
+  onDragStart: (event: React.DragEvent, id: string) => void;
+}) {
+  return <article draggable onDragStart={event => onDragStart(event, opportunity.id)} className="group rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-sm transition hover:border-[var(--primary)]/50">
+    <div className="flex items-start gap-2">
+      <GripVertical size={15} className="mt-1 shrink-0 cursor-grab text-[var(--muted-foreground)] opacity-50" />
+      <div className="min-w-0 flex-1">
+        <h3 className="break-words text-sm font-semibold leading-5">{opportunity.title || 'Untitled opportunity'}</h3>
+        <p className="mt-1 truncate text-xs text-[var(--muted-foreground)]">{opportunity.provider && opportunity.provider !== 'Provider not identified' ? opportunity.provider : 'Company / organisation not identified'}</p>
+      </div>
+      <button onClick={() => onEdit(opportunity)} aria-label="Edit opportunity" className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"><Pencil size={14}/></button>
+      <button onClick={() => onDelete(opportunity.id)} aria-label="Delete opportunity" className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-red-500/10 hover:text-red-500"><Trash2 size={14}/></button>
+    </div>
+    <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+      {opportunity.country && opportunity.country !== 'Not stated' && <span className="rounded-md bg-[var(--muted)] px-2 py-1">{opportunity.country}</span>}
+      {opportunity.deliveryMode && opportunity.deliveryMode !== 'Not stated' && <span className="rounded-md bg-[var(--muted)] px-2 py-1">{opportunity.deliveryMode}</span>}
+      {opportunity.deadline && <span className="rounded-md bg-[var(--muted)] px-2 py-1">Deadline {opportunity.deadline}</span>}
+    </div>
+    {opportunity.description && <p className="mt-3 line-clamp-3 whitespace-pre-line text-xs leading-5 text-[var(--muted-foreground)]">{opportunity.description}</p>}
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
+      <div className="flex min-w-0 gap-3">
+        {opportunity.sourceUrl && <a href={opportunity.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate text-xs text-[var(--primary)] hover:underline"><Link2 size={12}/>Source</a>}
+        {opportunity.applicationUrl && <a href={opportunity.applicationUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate text-xs text-[var(--primary)] hover:underline"><ExternalLink size={12}/>Apply</a>}
+      </div>
+      <button onClick={() => onSchedule(opportunity)} className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Schedule</button>
+    </div>
+    <div className="mt-2 flex items-center justify-between">
+      <span className="truncate text-[10px] text-[var(--muted-foreground)]">{shortSource(opportunity.sourceUrl) || 'Source not attached'}</span>
+      <select aria-label="Move opportunity" value={opportunity.stage} onChange={event => onMove(opportunity, event.target.value as OpportunityStage)} className="max-w-[125px] rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-[10px]">
+        {STAGES.map(stage => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
+        <option value="awarded">Completed</option><option value="closed">Closed</option>
+      </select>
+    </div>
+  </article>;
+});
+
+const OpportunitiesView = React.memo(function OpportunitiesView({
+  opportunities, onAddOpportunity, onUpdateOpportunity, onDeleteOpportunity, onScheduleOpportunity,
+  openOpportunityId, onClearOpenOpportunity
+}: Props) {
+  const [query, setQuery] = useState('');
+  const [url, setUrl] = useState('');
+  const [paste, setPaste] = useState('');
+  const [draft, setDraft] = useState<Partial<Opportunity>>(blankDraft());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [message, setMessage] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => opportunities.filter(item =>
+    [item.title, item.provider, item.country, item.description, item.sourceUrl].join(' ').toLowerCase().includes(query.toLowerCase())
+  ), [opportunities, query]);
+  const grouped = useMemo(() => {
+    const result: Record<string, Opportunity[]> = { discovered: [], shortlisted: [], preparing: [], submitted: [], completed: [] };
+    filtered.forEach(item => {
+      const key = item.stage === 'awarded' || item.stage === 'closed' ? 'completed' : item.stage;
+      result[key]?.push(item);
+    });
+    return result;
+  }, [filtered]);
+
+  const openNew = () => {
+    setEditingId(null); setDraft(blankDraft()); setUrl(''); setPaste('');
+    setMessage(''); setEditorOpen(true);
+  };
+  const openEdit = (item: Opportunity) => {
+    setEditingId(item.id); setDraft({ ...item }); setUrl(item.sourceUrl || '');
+    setPaste(item.description || ''); setMessage(''); setEditorOpen(true);
+  };
+  const update = (key: keyof Opportunity, value: unknown) => setDraft(previous => ({ ...previous, [key]: value }));
+
+  const fetchUrl = async (raw: string) => {
+    const source = normalizeUrl(raw);
+    if (!source) { setMessage('Enter a valid public http:// or https:// URL.'); return; }
+    setBusy(true); setMessage('Reading the source webpage…');
+    try {
+      const response = await fetch('/api/fetch-opportunity', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: source })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'The source could not be read.');
+      const preserved = editingId ? { id: draft.id, addedAt: draft.addedAt, stage: draft.stage, scheduledData: draft.scheduledData } : {};
+      setDraft({ ...blankDraft(), ...preserved, ...(data.opportunity || {}), sourceUrl: data.opportunity?.sourceUrl || source });
+      setUrl(source);
+      setMessage(data.status === 'fetched_url'
+        ? 'Page retrieved. Check the extracted role, company and source details before saving.'
+        : (data.warning || 'The page could not be fully read. Paste its visible text or upload the original document.'));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not fetch this URL.');
+    } finally { setBusy(false); }
+  };
+
+  const parsePastedText = () => {
+    if (!paste.trim()) { setMessage('Paste the webpage text or opportunity description first.'); return; }
+    const parsed = parseOpportunityFromText(paste, { sourceUrl: normalizeUrl(url) || undefined, source: 'Pasted text' });
+    setDraft(previous => ({ ...previous, ...parsed, sourceUrl: normalizeUrl(url) || parsed.sourceUrl, description: paste }));
+    setMessage('Text organised into a draft. Unidentified fields are deliberately left unidentified.');
+  };
+
+  const save = () => {
+    const title = String(draft.title || '').trim();
+    if (!title) { setMessage('Add the opportunity or role title before saving.'); return; }
+    const source = normalizeUrl(url || draft.sourceUrl || '');
+    const application = normalizeUrl(draft.applicationUrl || '');
+    if ((url || draft.sourceUrl) && !source) { setMessage('The source URL is invalid.'); return; }
+    if (draft.applicationUrl && !application) { setMessage('The application URL is invalid.'); return; }
+    const data: Partial<Opportunity> = {
+      ...draft, title, provider: String(draft.provider || 'Provider not identified').trim(),
+      sourceUrl: source || undefined, applicationUrl: application || undefined,
+      description: String(draft.description || '').slice(0, 100000),
+      stage: (draft.stage || 'discovered') as OpportunityStage,
+      addedAt: draft.addedAt || today(), kind: draft.kind || 'Other',
+      country: draft.country || 'Not stated', deliveryMode: draft.deliveryMode || 'Not stated',
+      eligibleCountries: draft.eligibleCountries || [], targetFields: draft.targetFields || [],
+      targetLevels: draft.targetLevels || [], eligibilityCriteria: draft.eligibilityCriteria || [],
+      applicationRequirements: draft.applicationRequirements || [], benefits: draft.benefits || [],
+      fundingCoverage: draft.fundingCoverage || 'Not stated'
+    };
+    if (editingId) {
+      const current = opportunities.find(item => item.id === editingId);
+      if (current) onUpdateOpportunity({ ...current, ...data, id: current.id, addedAt: current.addedAt });
+    } else onAddOpportunity(data);
+    setEditorOpen(false); setMessage('');
+  };
+
+  const ingestFile = async (file: File) => {
+    const extensionOk = /\.(pdf|docx|txt|md|html?|csv)$/i.test(file.name);
+    if (!extensionOk) { setMessage('Supported files: PDF, DOCX, TXT, MD, HTML and CSV.'); return; }
+    if (!file.size) { setMessage('The selected file is empty.'); return; }
+    if (file.size > OPPORTUNITY_UPLOAD_MAX_BYTES) { setMessage('Files must be 4 MB or smaller.'); return; }
+    setBusy(true); setMessage('Reading the document…');
+    try {
+      const form = new FormData(); form.append('file', file);
+      const response = await fetch('/api/parse-opportunity', { method: 'POST', body: form });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Document parsing failed.');
+      const saved = onAddOpportunity({ ...data.opportunity, stage: 'discovered', evidence: { ...data.opportunity?.evidence, source: 'File' } });
+      setMessage('Document imported. Open the new record to verify its extracted facts.');
+      setDraft({ ...blankDraft(), ...data.opportunity, id: saved.id }); setEditorOpen(false);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not read this file.');
+    } finally { setBusy(false); }
+  };
+
+  const dragStart = (event: React.DragEvent, id: string) => {
+    event.dataTransfer.setData('application/x-opportunity-id', id);
+    event.dataTransfer.setData('text/plain', id);
+    event.dataTransfer.effectAllowed = 'move';
+  };
+  const handleDrop = async (event: React.DragEvent, stage: OpportunityStage) => {
+    event.preventDefault(); event.stopPropagation(); setDragOver(false);
+    const files = Array.from(event.dataTransfer.files || []);
+    if (files.length) { for (const file of files) await ingestFile(file); return; }
+    const plain = event.dataTransfer.getData('text/plain').trim();
+    const uri = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).map(value => value.trim()).find(value => value && !value.startsWith('#')) || '';
+    const html = event.dataTransfer.getData('text/html');
+    const internalId = event.dataTransfer.getData('application/x-opportunity-id') || (/^opp[-_]/i.test(plain) ? plain : '');
+    if (internalId) {
+      const item = opportunities.find(opportunity => opportunity.id === internalId);
+      if (item) onUpdateOpportunity({ ...item, stage });
+      return;
+    }
+    const anchor = html.match(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["']/i)?.[1] || '';
+    const plainUrl = plain.match(/https?:\/\/[^\s<>"']+/i)?.[0]?.replace(/[),.;]+$/g, '') || '';
+    const droppedUrl = normalizeUrl(uri || plainUrl || anchor);
+    if (droppedUrl) {
+      setUrl(droppedUrl); setEditorOpen(true); setEditingId(null); setDraft({ ...blankDraft(), stage });
+      await fetchUrl(droppedUrl); return;
+    }
+    const droppedText = plain.length > 20 ? plain : html.length > 40 ? html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (droppedText.length > 20) {
+      const parsed = parseOpportunityFromText(droppedText, { source: 'Pasted text' });
+      const saved = onAddOpportunity({ ...parsed, stage });
+      setMessage('Dropped text imported. Review the company and role fields for accuracy.');
+      setDraft({ ...blankDraft(), ...parsed, id: saved.id }); setEditorOpen(false); return;
+    }
+    setMessage('Drop a webpage link, selected text, or a PDF/DOCX/TXT/HTML document.');
+  };
+
+  const dragProps = {
+    onDragOver: (event: React.DragEvent) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragOver(true); },
+    onDragLeave: (event: React.DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); },
+    onDrop: (event: React.DragEvent) => { void handleDrop(event, 'discovered'); }
+  };
+
+  return <div className="mx-auto w-full max-w-[1380px] space-y-5 py-4">
+    <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+      <div>
+        <p className="label-mono text-[var(--muted-foreground)]">Opportunity library</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Opportunity Inbox</h1>
+        <p className="mt-1 max-w-2xl text-sm text-[var(--muted-foreground)]">Capture a source once. Keep the role, company and original information organised without fit scores or ranking.</p>
+      </div>
+      <button onClick={openNew} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--primary-foreground)]"><Plus size={15}/> Add opportunity</button>
+    </header>
+
+    <section {...dragProps} className={'rounded-2xl border-2 border-dashed p-6 text-center transition ' + (dragOver ? 'border-[var(--primary)] bg-[var(--primary)]/10' : 'border-[var(--border)] bg-[var(--card)]')}>
+      <div className="mx-auto flex max-w-2xl flex-col items-center gap-2">
+        <div className="rounded-full bg-[var(--muted)] p-3"><FileUp size={20}/></div>
+        <h2 className="text-sm font-semibold">Drop links, text or documents here</h2>
+        <p className="text-xs leading-5 text-[var(--muted-foreground)]">Drop a webpage URL, highlighted webpage text, or a PDF, DOCX, TXT, MD or HTML file. A source link is preserved with the extracted record.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button onClick={() => fileInput.current?.click()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Choose document</button>
+          <button onClick={openNew} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Enter URL / paste text</button>
+        </div>
+        <input ref={fileInput} type="file" accept=".pdf,.docx,.txt,.md,.html,.htm,.csv" className="hidden" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void ingestFile(file); }}/>
+      </div>
+    </section>
+
+    {message && <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-xs"><span>{message}</span><button onClick={() => setMessage('')} aria-label="Dismiss message"><X size={14}/></button></div>}
+
+    <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="relative min-w-0 flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search role, company or source…" className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-2.5 pl-9 pr-3 text-sm"/></div>
+      <span className="self-center text-xs text-[var(--muted-foreground)]">{filtered.length} records</span>
+    </div>
+
+    <div className="grid gap-4 xl:grid-cols-4">
+      {STAGES.map(stage => <section key={stage.id} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }} onDrop={event => { void handleDrop(event, stage.id); }} className="min-w-0">
+        <div className="mb-2 flex items-center justify-between"><h2 className="label-mono text-[var(--muted-foreground)]">{stage.label}</h2><span className="font-mono text-xs">{grouped[stage.id]?.length || 0}</span></div>
+        <div className="min-h-[180px] space-y-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)]/50 p-2">
+          {(grouped[stage.id] || []).map(item => <OpportunityCard key={item.id} opportunity={item} onEdit={openEdit} onDelete={onDeleteOpportunity} onSchedule={onScheduleOpportunity} onMove={(op, nextStage) => onUpdateOpportunity({ ...op, stage: nextStage })} onDragStart={dragStart}/>)}
+          {(grouped[stage.id] || []).length === 0 && <div className="flex min-h-[130px] items-center justify-center text-center text-xs text-[var(--muted-foreground)]">Drop an opportunity here</div>}
+        </div>
+      </section>)}
+    </div>
+
+    {grouped.completed.length > 0 && <section className="space-y-2"><h2 className="label-mono text-[var(--muted-foreground)]">Completed / closed · {grouped.completed.length}</h2><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{grouped.completed.map(item => <OpportunityCard key={item.id} opportunity={item} onEdit={openEdit} onDelete={onDeleteOpportunity} onSchedule={onScheduleOpportunity} onMove={(op, nextStage) => onUpdateOpportunity({ ...op, stage: nextStage })} onDragStart={dragStart}/>)}</div></section>}
+
+    {editorOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setEditorOpen(false); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="opportunity-editor-title" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-2xl sm:p-6">
+        <div className="flex items-start justify-between gap-3"><div><p className="label-mono text-[var(--muted-foreground)]">{editingId ? 'Edit record' : 'New record'}</p><h2 id="opportunity-editor-title" className="mt-1 text-lg font-semibold">Capture opportunity details</h2></div><button onClick={() => setEditorOpen(false)} disabled={busy} aria-label="Close editor" className="rounded-lg p-2 hover:bg-[var(--muted)]"><X size={17}/></button></div>
+        <div className="mt-5 space-y-4">
+          <div className="space-y-2"><label className="text-xs font-medium">Original webpage URL</label><div className="flex gap-2"><input value={url} onChange={event => setUrl(event.target.value)} placeholder="https://company.com/careers/role" className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"/><button onClick={() => void fetchUrl(url)} disabled={busy || !url.trim()} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-50">{busy ? <LoaderCircle size={14} className="animate-spin"/> : <Link2 size={14}/>} Fetch</button></div></div>
+          <div className="space-y-2"><label className="text-xs font-medium">Paste webpage text (fallback)</label><textarea value={paste} onChange={event => setPaste(event.target.value)} rows={4} placeholder="Paste the visible job / opportunity description here…" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"/><button onClick={parsePastedText} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Organise pasted text</button></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1"><label className="text-xs font-medium">Role / opportunity title</label><input value={String(draft.title || '')} onChange={event => update('title', event.target.value)} placeholder="Exact title from source" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"/></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Company / organisation</label><input value={String(draft.provider || '')} onChange={event => update('provider', event.target.value)} placeholder="Only if identified in source" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"/></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Location</label><input value={String(draft.country || '')} onChange={event => update('country', event.target.value)} placeholder="City, country or remote" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"/></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Application URL</label><input value={String(draft.applicationUrl || '')} onChange={event => update('applicationUrl', event.target.value)} placeholder="Direct application link, if found" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"/></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Deadline</label><input type="date" value={String(draft.deadline || '')} onChange={event => update('deadline', event.target.value)} className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"/></div>
+            <div className="space-y-1"><label className="text-xs font-medium">Work / delivery mode</label><select value={String(draft.deliveryMode || 'Not stated')} onChange={event => update('deliveryMode', event.target.value)} className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm"><option>Not stated</option><option>Online</option><option>Hybrid</option><option>On-site</option></select></div>
+          </div>
+          <div className="space-y-1"><label className="text-xs font-medium">Description / responsibilities / requirements</label><textarea value={String(draft.description || '')} onChange={event => update('description', event.target.value)} rows={8} placeholder="Preserve the useful source text. Correct or add details as needed." className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm leading-5"/></div>
+          <div className="rounded-lg bg-[var(--muted)]/60 p-3 text-xs leading-5 text-[var(--muted-foreground)]">Extraction rule: a field is only populated when the page provides evidence. If the source cannot be read or a field is ambiguous, it stays blank or marked as not identified. The original URL remains attached.</div>
+          {message && <p role="status" className="text-xs text-[var(--muted-foreground)]">{message}</p>}
+          <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-4"><button onClick={() => setEditorOpen(false)} disabled={busy} className="rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm">Cancel</button><button onClick={save} disabled={busy} className="rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--primary-foreground)]">Save opportunity</button></div>
+        </div>
+      </section>
+    </div>}
+  </div>;
 });
 
 export default OpportunitiesView;
-
-function scoreText(a:OpportunityAssessment,key:OpportunityAssessment['components'][number]['name']){const c=a.components.find(x=>x.name===key);return c?.score===null||c?.score===undefined?'N/A':`${c.score}/100 · ${c.evidenceCoverage}% evidence`}
-function Metric({label,value,detail,icon}:{label:string;value:string;detail:string;icon:React.ReactNode}){return <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5"><div className="flex items-center justify-between text-[var(--muted-foreground)]"><span className="text-[10px] uppercase tracking-wide">{label}</span>{icon}</div><p className="mt-2 font-mono text-2xl font-semibold">{value}</p><p className="mt-1 text-[10px] leading-4 text-[var(--muted-foreground)]">{detail}</p></div>}
-const OpportunityCard = React.memo(function OpportunityCard({opportunity:o,assessment:a,onSelect,onSchedule,onDragStart}:{opportunity:Opportunity;assessment:OpportunityAssessment;onSelect:(id:string)=>void;onSchedule:(opportunity:Opportunity)=>void;onDragStart:(e:React.DragEvent,id:string)=>void}){const days=dayCount(o.deadline);return <article draggable onDragStart={e=>onDragStart(e,o.id)} className="group rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-start gap-2"><GripVertical size={15} className="mt-0.5 shrink-0 cursor-grab text-[var(--muted-foreground)]"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1.5"><span className="rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10px]">{o.kind}</span>{a.score!==null&&<span className="font-mono text-[10px] font-semibold">{a.score}/100</span>}</div><button onClick={()=>onSelect(o.id)} className="mt-2 block text-left text-sm font-semibold leading-5 hover:underline">{o.title}</button><p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{o.provider}</p><div className="mt-3 space-y-1.5 text-[11px]"><p className="flex items-center gap-1.5 text-[var(--muted-foreground)]"><CircleDollarSign size={12}/>{o.awardAmountRaw||o.fundingCoverage}</p><p className={`flex items-center gap-1.5 ${days!==null&&days<0?'text-rose-600':days!==null&&days<=14?'text-amber-600':'text-[var(--muted-foreground)]'}`}><CalendarClock size={12}/>{days===null?'Deadline not stated':days<0?`Deadline passed ${Math.abs(days)}d ago`:`${days}d to deadline`}</p><p className="text-[10px] text-[var(--muted-foreground)]">Evidence: {a.confidence} · {a.coverage}% coverage</p></div></div></div><div className="mt-3 flex gap-2 border-t border-[var(--border)] pt-2"><button onClick={()=>onSelect(o.id)} className="flex-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-[11px]">Analysis</button><button onClick={()=>onSchedule(o)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-[11px] text-[var(--primary-foreground)]"><CalendarClock size={12}/>Schedule</button></div></article>});
-function IntakeDialog({draft,setDraft,mode,setMode,rawText,setRawText,url,setUrl,busy,feedback,onParse,onFetch,onSave,onClose,editing}:{draft:Partial<Opportunity>;setDraft:React.Dispatch<React.SetStateAction<Partial<Opportunity>>>;mode:'paste'|'url'|'manual';setMode:(m:'paste'|'url'|'manual')=>void;rawText:string;setRawText:(s:string)=>void;url:string;setUrl:(s:string)=>void;busy:boolean;feedback:{type:'success'|'warning'|'error';message:string}|null;onParse:()=>void;onFetch:(targetUrl?:string)=>void;onSave:()=>void;onClose:()=>void;editing:boolean}){const set=(key:keyof Opportunity,value:unknown)=>setDraft(p=>({...p,[key]:value}));const join=(key:keyof Opportunity)=>Array.isArray(draft[key])?(draft[key] as string[]).join('\n'):'';return <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-slate-950/50 p-4 pt-[5vh] backdrop-blur-sm" onMouseDown={onClose}><motion.div initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} onMouseDown={e=>e.stopPropagation()} className="w-full max-w-2xl space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--popover)] p-5 shadow-2xl"><div className="flex justify-between gap-3"><div><p className="label-mono text-[var(--muted-foreground)]">Opportunity intake</p><h2 className="text-lg font-semibold">{editing?'Review / edit opportunity':'Add scholarship or funding'}</h2><p className="text-xs text-[var(--muted-foreground)]">Imported facts are a draft, not independent verification.</p></div><button onClick={onClose} aria-label="Close"><X size={18}/></button></div><div className="flex flex-wrap gap-2">{(['paste','url','manual'] as const).map(m=><button key={m} onClick={()=>setMode(m)} className={`rounded-full border px-3 py-1.5 text-xs ${mode===m?'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]':'border-[var(--border)]'}`}>{m==='paste'?'Paste details':m==='url'?'Fetch URL':'Manual fields'}</button>)}</div>{mode==='paste'&&<div className="space-y-2"><textarea value={rawText} onChange={e=>setRawText(e.target.value)} rows={8} placeholder="Paste the complete scholarship, grant, fellowship or funding description…" className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-sm leading-6"/><button onClick={onParse} className="rounded-lg bg-[var(--primary)] px-3 py-2 text-xs text-[var(--primary-foreground)]">Extract fields</button></div>}{mode==='url'&&<div className="space-y-2"><div className="flex gap-2"><input value={url} onChange={e=>setUrl(e.target.value)} onPaste={e=>{const t=e.clipboardData.getData('text').trim();if(/^https?:\/\//i.test(t)){setUrl(t);setTimeout(()=>onFetch(t),50)}}} placeholder="https://official-provider.org/opportunity" className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"/><button disabled={busy} onClick={()=>onFetch(url)} className="rounded-lg bg-[var(--primary)] px-3 py-2 text-xs text-[var(--primary-foreground)] disabled:opacity-50">{busy?<LoaderCircle className="animate-spin" size={15}/>:<Link2 size={15}/>}Fetch</button></div><p className="text-[11px] text-[var(--muted-foreground)]">Some websites block automated access. In that case, paste the opportunity text instead.</p></div>}{mode==='manual'&&<div className="grid gap-3 sm:grid-cols-2"><Field label="Opportunity title"><input required value={String(draft.title||'')} onChange={e=>set('title',e.target.value)}/></Field><Field label="Provider / institution"><input value={String(draft.provider||'')} onChange={e=>set('provider',e.target.value)}/></Field><Field label="Type"><select value={String(draft.kind||'Other')} onChange={e=>set('kind',e.target.value)}>{KINDS.map(k=><option key={k}>{k}</option>)}</select></Field><Field label="Country / scope"><input value={String(draft.country||'')} onChange={e=>set('country',e.target.value)}/></Field><Field label="Delivery mode"><select value={String(draft.deliveryMode||'Not stated')} onChange={e=>set('deliveryMode',e.target.value)}><option>Not stated</option><option>Online</option><option>On-site</option><option>Hybrid</option></select></Field><Field label="Funding coverage"><select value={String(draft.fundingCoverage||'Not stated')} onChange={e=>set('fundingCoverage',e.target.value)}>{COVERAGE.map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Deadline"><input type="date" value={String(draft.deadline||'')} onChange={e=>set('deadline',e.target.value)}/></Field><Field label="Award amount (minimum)"><input type="number" min="0" value={draft.awardAmountMin??''} onChange={e=>set('awardAmountMin',e.target.value===''?undefined:Number(e.target.value))}/></Field><Field label="Award amount (maximum)"><input type="number" min="0" value={draft.awardAmountMax??''} onChange={e=>set('awardAmountMax',e.target.value===''?undefined:Number(e.target.value))}/></Field><Field label="Currency"><select value={String(draft.awardCurrency||'')} onChange={e=>set('awardCurrency',e.target.value)}><option value="">Not stated</option>{['USD','BDT','EUR','GBP','INR','CAD','AUD','SGD'].map(c=><option key={c}>{c}</option>)}</select></Field><Field label="Award period"><select value={String(draft.awardPeriod||'Not stated')} onChange={e=>set('awardPeriod',e.target.value==='Not stated'?undefined:e.target.value)}><option>Not stated</option><option>One-time</option><option>Monthly</option><option>Annual</option></select></Field><Field label="Eligible countries (one per line)"><textarea rows={2} value={join('eligibleCountries')} onChange={e=>set('eligibleCountries',e.target.value.split(/\r?\n/).filter(Boolean))}/></Field><Field label="Country eligibility basis"><select value={String(draft.eligibleCountriesBasis||'Unclear')} onChange={e=>set('eligibleCountriesBasis',e.target.value)}><option>Unclear</option><option>Citizenship</option><option>Residency</option></select></Field><Field label="Target fields (one per line)"><textarea rows={2} value={join('targetFields')} onChange={e=>set('targetFields',e.target.value.split(/\r?\n/).filter(Boolean))}/></Field><Field label="Target study / applicant level (one per line)"><textarea rows={2} value={join('targetLevels')} onChange={e=>set('targetLevels',e.target.value.split(/\r?\n/).filter(Boolean))}/></Field><Field label="Eligibility criteria (one per line)" full><textarea rows={3} value={join('eligibilityCriteria')} onChange={e=>set('eligibilityCriteria',e.target.value.split(/\r?\n/).filter(Boolean))}/></Field><Field label="Application requirements (one per line)" full><textarea rows={3} value={join('applicationRequirements')} onChange={e=>set('applicationRequirements',e.target.value.split(/\r?\n/).filter(Boolean))}/></Field><Field label="Benefits / funding inclusions (one per line)" full><textarea rows={2} value={join('benefits')} onChange={e=>set('benefits',e.target.value.split(/\r?\n/).filter(Boolean))}/></Field><Field label="Duration"><input value={String(draft.duration||'')} onChange={e=>set('duration',e.target.value)} placeholder="e.g. 12 months"/></Field><Field label="Description / details" full><textarea rows={4} value={String(draft.description||'')} onChange={e=>set('description',e.target.value)}/></Field><Field label="Application / submission URL (if different)" full><input value={String(draft.applicationUrl||'')} onChange={e=>set('applicationUrl',e.target.value)}/></Field><Field label="Official source URL" full><input value={url||String(draft.sourceUrl||'')} onChange={e=>setUrl(e.target.value)}/></Field></div>}{feedback&&<p role="status" className={`rounded-lg p-2 text-xs ${feedback.type==='error'?'bg-rose-50 text-rose-800':feedback.type==='warning'?'bg-amber-50 text-amber-800':'bg-emerald-50 text-emerald-800'}`}>{feedback.message}</p>}<div className="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-3"><button onClick={onClose} className="rounded-lg px-3 py-2 text-xs">Cancel</button><button onClick={()=>setMode('manual')} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Review fields</button><button onClick={onSave} disabled={!String(draft.title||'').trim()} className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-medium text-[var(--primary-foreground)] disabled:opacity-40">{editing?'Save changes':'Save opportunity'}</button></div></motion.div></div>}
-function Field({label,children,full}:{label:string;children:React.ReactNode;full?:boolean}){return <label className={`block space-y-1 text-xs ${full?'sm:col-span-2':''}`}><span className="font-medium text-[var(--muted-foreground)]">{label}</span>{React.cloneElement(children as React.ReactElement<{className?:string}>, {className:'w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm'})}</label>}
-function OpportunityList({title,items,empty}:{title:string;items:string[];empty:string}){return <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4"><h3 className="text-xs font-semibold">{title}</h3>{items.length?<ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-[var(--muted-foreground)]">{items.map((item,index)=><li key={`${title}-${index}`}>{item}</li>)}</ul>:<p className="mt-2 text-xs text-[var(--muted-foreground)]">{empty}</p>}</section>}
-function OpportunityDetail({opportunity:o,assessment:a,onClose,onEdit,onSchedule,onDelete,onStage,onUnschedule}:{opportunity:Opportunity;assessment:OpportunityAssessment;onClose:()=>void;onEdit:()=>void;onSchedule:()=>void;onDelete:()=>void;onStage:(s:OpportunityStage)=>void;onUnschedule:()=>void}){return <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-sm" onMouseDown={onClose}><motion.div initial={{opacity:0,y:8,scale:.985}} animate={{opacity:1,y:0,scale:1}} onMouseDown={e=>e.stopPropagation()} className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--popover)] shadow-2xl"><header className="flex items-start justify-between gap-3 border-b border-[var(--border)] p-5"><div><div className="flex flex-wrap gap-2 text-[10px]"><span className="rounded-full bg-[var(--muted)] px-2 py-1">{o.kind}</span><span className="rounded-full bg-[var(--muted)] px-2 py-1">{o.country}</span><span className="rounded-full bg-[var(--muted)] px-2 py-1">{o.fundingCoverage}</span></div><h2 className="mt-2 text-xl font-semibold">{o.title}</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">{o.provider}</p></div><button onClick={onClose} aria-label="Close analysis"><X size={19}/></button></header><div className="flex-1 space-y-4 overflow-y-auto p-5"><section className="grid gap-3 sm:grid-cols-4"><Score label="Opportunity priority" value={a.score} detail={`${a.confidence} confidence · ${a.coverage}% data coverage`}/><Score label="Eligibility" value={comp(a,'Eligibility alignment')} detail="Match against declared criteria"/><Score label="Background fit" value={comp(a,'Background relevance')} detail="Fields, skills, projects and work"/><Score label="Application readiness" value={comp(a,'Application readiness')} detail="Existing evidence for requested materials"/></section><section className="grid gap-3 sm:grid-cols-2"><Info label="Funding amount" value={`${o.awardAmountRaw||((o.awardAmountMin!=null)?`${o.awardCurrency||''} ${o.awardAmountMin.toLocaleString()}${o.awardAmountMax!=null&&o.awardAmountMax!==o.awardAmountMin?` – ${o.awardAmountMax.toLocaleString()}`:''}`:'Not stated')}${o.awardPeriod?` · ${o.awardPeriod}`:''}`}/><Info label="Coverage" value={o.fundingCoverage}/><Info label="Deadline" value={dateLabel(o.deadline)}/><Info label="Duration / format" value={`${o.duration||'Not stated'} · ${o.deliveryMode}`}/></section><section className="grid gap-3 sm:grid-cols-2"><Info label="Eligible countries" value={o.eligibleCountries.length?o.eligibleCountries.join(', '):'Not stated'}/><Info label="Country rule basis" value={o.eligibleCountriesBasis||'Unclear'}/><Info label="Target fields" value={o.targetFields.length?o.targetFields.join(', '):'Not extracted'}/><Info label="Target level / group" value={o.targetLevels.length?o.targetLevels.join(', '):'Not extracted'}/></section><div className="grid gap-3 md:grid-cols-2"><OpportunityList title="Eligibility criteria" items={o.eligibilityCriteria} empty="Eligibility rules were not extracted. Check the official source."/><OpportunityList title="Application requirements" items={o.applicationRequirements} empty="Required materials were not extracted. Check the official source."/><OpportunityList title="Benefits and funding inclusions" items={o.benefits} empty="No specific benefits were extracted."/></div><section className="rounded-xl border border-[var(--border)] p-4 space-y-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><ClipboardList size={15}/> Decision breakdown</h3>{a.components.map(c=><div key={c.name} className="space-y-1.5"><div className="flex items-center justify-between gap-2 text-xs"><strong>{c.name}</strong><span className="font-mono">{c.score===null?'N/A':`${c.score}/100`} · weight {c.weight}% · evidence {c.evidenceCoverage}%</span></div>{c.score!==null&&<div className="h-1.5 overflow-hidden rounded-full bg-[var(--muted)]"><div className="h-full rounded-full bg-[var(--primary)]" style={{width:`${c.score}%`}}/></div>}<p className="text-[11px] leading-5 text-[var(--muted-foreground)]">{c.explanation}</p>{c.matchedEvidence.length>0&&<p className="text-[10px] text-emerald-700">Matched: {c.matchedEvidence.join(' · ')}</p>}{c.missingEvidence.length>0&&<p className="text-[10px] text-amber-700">Unverified / missing: {c.missingEvidence.join(' · ')}</p>}</div>)}<p className="border-t border-[var(--border)] pt-2 text-[10px] leading-4 text-[var(--muted-foreground)]">Unknown dimensions are neutral-calibrated and reduce confidence. This is a triage priority, not a probability of selection or expected award value; a high score is not proof of eligibility. Confirm all restrictions and dates on the provider's official page; amounts in different currencies are not converted.</p></section><div className="grid gap-3 sm:grid-cols-2"><section className="rounded-xl border border-emerald-200/70 bg-emerald-50/40 p-3"><h3 className="text-xs font-semibold text-emerald-800">Potential strengths</h3>{a.strengths.length?<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-emerald-900">{a.strengths.map((x,i)=><li key={i}>{x}</li>)}</ul>:<p className="mt-2 text-xs text-emerald-900">No clear strengths can be confirmed yet.</p>}</section><section className="rounded-xl border border-amber-200/70 bg-amber-50/40 p-3"><h3 className="text-xs font-semibold text-amber-800">Risks & unknowns</h3>{a.risks.length?<ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-950">{a.risks.map((x,i)=><li key={i}>{x}</li>)}</ul>:<p className="mt-2 text-xs text-amber-950">No material risks were detected in the supplied text. This is not a guarantee of eligibility.</p>}</section></div><section className="rounded-xl border border-[var(--border)] p-4"><h3 className="text-sm font-semibold">Recommended next actions</h3><ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5">{a.nextActions.map((x,i)=><li key={i}>{x}</li>)}</ol></section>{o.description&&<details className="rounded-xl border border-[var(--border)] p-3"><summary className="cursor-pointer text-xs font-semibold">Original source text / extracted description</summary><p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-[var(--muted-foreground)]">{o.description}</p></details>}</div><footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] p-4"><div className="flex flex-wrap gap-2"><select value={o.stage} onChange={e=>onStage(e.target.value as OpportunityStage)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs">{['discovered','shortlisted','preparing','submitted','awarded','closed'].map(s=><option key={s} value={s}>{s}</option>)}</select><button onClick={onEdit} className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs"><Pencil size={12}/> Edit</button><button onClick={onDelete} className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-rose-700"><Trash2 size={12}/> Delete</button></div><div className="flex flex-wrap gap-2">{o.sourceUrl&&<a href={o.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Official source <ExternalLink size={12}/></a>}{o.applicationUrl&&o.applicationUrl!==o.sourceUrl&&<a href={o.applicationUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Apply / submit <ExternalLink size={12}/></a>}{o.scheduledData?<button onClick={onUnschedule} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs">Remove schedule</button>:null}<button onClick={onSchedule} className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-3 py-2 text-xs text-[var(--primary-foreground)]"><CalendarClock size={13}/> Schedule</button></div></footer></motion.div></motion.div>}
-function comp(a:OpportunityAssessment,key:OpportunityAssessment['components'][number]['name']){return a.components.find(c=>c.name===key)?.score??null}
-function Score({label,value,detail}:{label:string;value:number|null;detail:string}){return <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">{label}</p><p className="mt-1 font-mono text-xl font-semibold">{value===null?'N/A':`${value}`}</p><p className="mt-1 text-[10px] leading-4 text-[var(--muted-foreground)]">{detail}</p></div>}
-function Info({label,value}:{label:string;value:string}){return <div className="rounded-lg bg-[var(--muted)]/60 p-3"><p className="text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">{label}</p><p className="mt-1 text-xs font-semibold">{value}</p></div>}
