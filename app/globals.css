@@ -81,3 +81,121 @@ html[data-theme="dark"] .label-mono { color:var(--muted-foreground); }
 html[data-theme="dark"] main { background-color:transparent; }
 html[data-theme="dark"] input:focus-visible, html[data-theme="dark"] select:focus-visible, html[data-theme="dark"] button:focus-visible, html[data-theme="dark"] a:focus-visible { outline-color:#60a5fa; }
 html[data-theme="dark"] ::selection { background:#e5e7eb; color:#000000; }
+
+
+/* Dark theme contrast pass: cover the utility palette used across cards, forms,
+   network views and profile editors, not just the original slate subset. */
+html[data-theme="dark"] {
+  --background: #080c12;
+  --foreground: #f3f6fb;
+  --card: #111923;
+  --card-foreground: #f3f6fb;
+  --popover: #141e2a;
+  --popover-foreground: #f3f6fb;
+  --muted: #1b2633;
+  --muted-foreground: #b4bfce;
+  --border: #344252;
+}
+html[data-theme="dark"] body { color: #f3f6fb !important; }
+html[data-theme="dark"] [class*="text-[#0b0f17]"],
+html[data-theme="dark"] [class*="text-[#101828]"],
+html[data-theme="dark"] [class*="text-slate-950"],
+html[data-theme="dark"] [class*="text-slate-900"],
+html[data-theme="dark"] [class*="text-slate-800"],
+html[data-theme="dark"] [class*="text-gray-950"],
+html[data-theme="dark"] [class*="text-gray-900"],
+html[data-theme="dark"] [class*="text-gray-800"],
+html[data-theme="dark"] [class*="text-zinc-950"],
+html[data-theme="dark"] [class*="text-zinc-900"],
+html[data-theme="dark"] [class*="text-neutral-900"] {
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] [class*="text-slate-700"],
+html[data-theme="dark"] [class*="text-slate-600"],
+html[data-theme="dark"] [class*="text-slate-500"],
+html[data-theme="dark"] [class*="text-slate-400"],
+html[data-theme="dark"] [class*="text-gray-700"],
+html[data-theme="dark"] [class*="text-gray-600"],
+html[data-theme="dark"] [class*="text-gray-500"],
+html[data-theme="dark"] [class*="text-gray-400"],
+html[data-theme="dark"] [class*="text-zinc-700"],
+html[data-theme="dark"] [class*="text-zinc-600"],
+html[data-theme="dark"] [class*="text-zinc-500"],
+html[data-theme="dark"] [class*="text-neutral-700"],
+html[data-theme="dark"] [class*="text-neutral-600"],
+html[data-theme="dark"] [class*="text-neutral-500"],
+html[data-theme="dark"] [class*="text-[#5b6475]"],
+html[data-theme="dark"] [class*="text-[#43506a]"],
+html[data-theme="dark"] [class*="text-[#8892a2]"],
+html[data-theme="dark"] [class*="text-[#7a8494]"] {
+  color: #b8c4d3 !important;
+}
+html[data-theme="dark"] [class*="text-blue-"],
+html[data-theme="dark"] [class*="text-indigo-"],
+html[data-theme="dark"] [class*="text-cyan-"],
+html[data-theme="dark"] [class*="text-sky-"] { color: #9bc5ff !important; }
+html[data-theme="dark"] [class*="text-emerald-"],
+html[data-theme="dark"] [class*="text-green-"],
+html[data-theme="dark"] [class*="text-teal-"] { color: #86efac !important; }
+html[data-theme="dark"] [class*="text-amber-"],
+html[data-theme="dark"] [class*="text-yellow-"],
+html[data-theme="dark"] [class*="text-orange-"] { color: #fcd38a !important; }
+html[data-theme="dark"] [class*="text-rose-"],
+html[data-theme="dark"] [class*="text-red-"],
+html[data-theme="dark"] [class*="text-pink-"] { color: #fda4af !important; }
+html[data-theme="dark"] [class*="text-purple-"],
+html[data-theme="dark"] [class*="text-violet-"],
+html[data-theme="dark"] [class*="text-fuchsia-"] { color: #d8b4fe !important; }
+html[data-theme="dark"] [class*="bg-slate-50"],
+html[data-theme="dark"] [class*="bg-slate-100"],
+html[data-theme="dark"] [class*="bg-gray-50"],
+html[data-theme="dark"] [class*="bg-gray-100"],
+html[data-theme="dark"] [class*="bg-zinc-50"],
+html[data-theme="dark"] [class*="bg-neutral-50"],
+html[data-theme="dark"] [class*="bg-[#f4f6f9]"] { background-color: #17212d !important; }
+html[data-theme="dark"] [class*="bg-blue-50"],
+html[data-theme="dark"] [class*="bg-sky-50"],
+html[data-theme="dark"] [class*="bg-cyan-50"] { background-color: #14283f !important; }
+html[data-theme="dark"] [class*="bg-indigo-50"],
+html[data-theme="dark"] [class*="bg-violet-50"],
+html[data-theme="dark"] [class*="bg-purple-50"] { background-color: #251f3a !important; }
+html[data-theme="dark"] [class*="bg-emerald-50"],
+html[data-theme="dark"] [class*="bg-green-50"],
+html[data-theme="dark"] [class*="bg-teal-50"] { background-color: #142d26 !important; }
+html[data-theme="dark"] [class*="bg-amber-50"],
+html[data-theme="dark"] [class*="bg-yellow-50"],
+html[data-theme="dark"] [class*="bg-orange-50"] { background-color: #342819 !important; }
+html[data-theme="dark"] [class*="bg-rose-50"],
+html[data-theme="dark"] [class*="bg-red-50"],
+html[data-theme="dark"] [class*="bg-pink-50"] { background-color: #351d28 !important; }
+html[data-theme="dark"] [class*="border-slate-100"],
+html[data-theme="dark"] [class*="border-slate-200"],
+html[data-theme="dark"] [class*="border-gray-100"],
+html[data-theme="dark"] [class*="border-gray-200"],
+html[data-theme="dark"] [class*="border-zinc-100"],
+html[data-theme="dark"] [class*="border-zinc-200"],
+html[data-theme="dark"] [class*="border-blue-100"],
+html[data-theme="dark"] [class*="border-blue-200"],
+html[data-theme="dark"] [class*="border-indigo-100"],
+html[data-theme="dark"] [class*="border-indigo-200"],
+html[data-theme="dark"] [class*="border-emerald-200"],
+html[data-theme="dark"] [class*="border-amber-200"],
+html[data-theme="dark"] [class*="border-rose-200"] {
+  border-color: #344252 !important;
+}
+html[data-theme="dark"] input,
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] select {
+  background-color: #111923;
+  color: #f3f6fb !important;
+  border-color: #465568;
+}
+html[data-theme="dark"] option { background: #111923; color: #f3f6fb; }
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder { color: #91a0b3 !important; opacity: 1; }
+html[data-theme="dark"] [class*="bg-white/5"] { background-color: rgba(255,255,255,.06) !important; }
+html[data-theme="dark"] [class*="bg-white/10"] { background-color: rgba(255,255,255,.09) !important; }
+html[data-theme="dark"] [class*="hover:bg-slate-50"]:hover,
+html[data-theme="dark"] [class*="hover:bg-gray-50"]:hover { background-color: #202d3b !important; }
+html[data-theme="dark"] .label-mono { color: #b4bfce !important; }
+html[data-theme="dark"] ::selection { background: #dbeafe; color: #07111d; }
