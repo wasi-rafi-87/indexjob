@@ -18,29 +18,39 @@ import {
 } from './types';
 
 export const DEFAULT_ASSESSMENT_WEIGHTS: Record<AssessmentFactorId, number> = {
-  responsibilities: 16,
-  skills: 17,
-  experience: 11,
-  achievements: 10,
-  education: 8,
-  industry: 7,
-  seniority: 7,
-  transferability: 8,
-  workEligibility: 8,
-  careerAlignment: 8
+  responsibilities: 5,
+  skills: 5,
+  experience: 4,
+  education: 3,
+  industry: 3,
+  seniority: 3,
+  transferability: 3,
+  careerAlignment: 3
 };
 
+/** Normalize legacy 0–30 weights once; current 1–5 values remain exact and distinct. */
+export function normalizeAssessmentWeights(
+  saved?: Partial<Record<AssessmentFactorId, number>> | null
+): Record<AssessmentFactorId, number> {
+  const normalized = {} as Record<AssessmentFactorId, number>;
+  (Object.keys(DEFAULT_ASSESSMENT_WEIGHTS) as AssessmentFactorId[]).forEach(id => {
+    const value = Number(saved?.[id]);
+    if (!Number.isFinite(value)) normalized[id] = DEFAULT_ASSESSMENT_WEIGHTS[id];
+    else if (Number.isInteger(value) && value >= 1 && value <= 5) normalized[id] = value;
+    else normalized[id] = Math.max(1, Math.min(5, 1 + Math.round(Math.max(0, Math.min(30, value)) * 4 / 30)));
+  });
+  return normalized;
+}
+
 export const ASSESSMENT_FACTOR_DEFINITIONS: Array<{ id: AssessmentFactorId; label: string; definition: string }> = [
-  { id: 'responsibilities', label: 'Responsibility match', definition: 'How closely your actual work and project duties resemble the work this role asks you to perform.' },
-  { id: 'skills', label: 'Skills alignment', definition: 'Evidence for essential and preferred capabilities, with required capabilities carrying the greatest influence.' },
-  { id: 'experience', label: 'Relevant experience', definition: 'Whether your relevant work scope and stated experience meet the role’s experience expectations.' },
-  { id: 'achievements', label: 'Achievements & outcomes', definition: 'The strength of demonstrated ownership, actions, delivery and measurable outcomes in your work.' },
-  { id: 'education', label: 'Education & credentials', definition: 'Alignment between stated education requirements and your degree, discipline and recorded credentials.' },
-  { id: 'industry', label: 'Industry knowledge', definition: 'Evidence of familiarity with the employer’s industry or a closely related operating environment.' },
-  { id: 'seniority', label: 'Seniority alignment', definition: 'Fit between your recorded career level and the scope or seniority requested by the employer.' },
-  { id: 'transferability', label: 'Transferable capabilities', definition: 'Whether adjacent skills and experience can credibly transfer to capabilities the role needs.' },
-  { id: 'workEligibility', label: 'Work & eligibility fit', definition: 'Compatibility of work arrangement and known location/work-authorization conditions. Unknown legal facts are never assumed.' },
-  { id: 'careerAlignment', label: 'Career & compensation alignment', definition: 'Fit with your chosen direction, preferred sectors, exclusions, work appetite and comparable salary expectations.' }
+  { id: 'responsibilities', label: 'Responsibility match', definition: 'How closely documented work and project responsibilities match the actual duties in this posting.' },
+  { id: 'skills', label: 'Skills alignment', definition: 'Direct evidence for the role’s required and preferred capabilities. Required skills carry the greatest influence.' },
+  { id: 'experience', label: 'Relevant experience', definition: 'Whether relevant work scope and recorded experience meet the employer’s stated expectations.' },
+  { id: 'education', label: 'Education alignment', definition: 'Whether the recorded degree, discipline or accepted equivalent meets the education requirement actually stated for this role.' },
+  { id: 'industry', label: 'Industry knowledge', definition: 'Evidence of familiarity with the employer’s industry, customers, products or operating environment.' },
+  { id: 'seniority', label: 'Seniority alignment', definition: 'Fit between the candidate’s recorded career level and the role’s responsibility scope.' },
+  { id: 'transferability', label: 'Transferable capabilities', definition: 'Whether adjacent capabilities can credibly transfer. Transfer is never presented as direct experience.' },
+  { id: 'careerAlignment', label: 'Career & preference alignment', definition: 'Fit with target direction, preferred sectors, role type, work preferences and comparable compensation.' }
 ];
 
 export const DEFAULT_USER_PROFILE: UserProfileAssessment = {
@@ -380,7 +390,6 @@ export interface JobClarificationQuestion {
 function getSupplementalExperienceEntries(profile: UserProfileAssessment): Array<{ category: string; text: string }> {
   const entries: Array<{ category: string; text: string }> = [
     ...(profile.volunteering || []).map(text => ({ category: 'Volunteering', text })),
-    ...(profile.training || []).map(text => ({ category: 'Training', text })),
     ...(profile.awards || []).map(text => ({ category: 'Awards', text })),
     ...(profile.publications || []).map(text => ({ category: 'Publications', text })),
     ...(profile.additionalInformation || []).map(text => ({ category: 'Additional experience', text })),
@@ -400,17 +409,16 @@ export function getJobClarificationQuestions(job: Job, profile: UserProfileAsses
     seen.add(question.key); questions.push(question);
   };
   const skillSignals = unique([...(job.requiredSkills || []), ...(job.preferredSkills || [])]);
-  const workLines = [...(profile.workExperience || '').split(/\r?\n/).filter(Boolean), ...(profile.workHistory || []).flatMap(entry => [entry.role, entry.description, ...(entry.achievements || [])])];
-  const projectLines = [...(profile.notableProjects || []), ...(profile.achievements || [])];
+  const workLines = [...(profile.workExperience || '').split(/\r?\n/).filter(Boolean), ...(profile.workHistory || []).flatMap(entry => [entry.role, entry.description])];
+  const projectLines = [...(profile.notableProjects || [])];
   skillSignals.forEach(skill => {
     const workEvidence = lineEvidence(workLines, skill, 'Work history');
     const projectEvidence = lineEvidence(projectLines, skill, 'Project evidence');
-    const certificationEvidence = (profile.certifications || []).some(item => containsEvidencePhrase(item, skill));
     const languageEvidence = (profile.languageProficiency || []).some(item => signalMatches(item.language, skill) && item.level !== 'Not assessed');
     const record = (profile.skillRecords || []).find(item => signalMatches(item.name, skill));
     const calibratedSelfReport = Boolean(record);
     const legacyListed = !(profile.skillRecords || []).length && ([...(profile.primarySkills || []), ...(profile.secondarySkills || [])].some(item => signalMatches(item, skill)));
-    const directlyDemonstrated = Boolean(workEvidence || projectEvidence || certificationEvidence || calibratedSelfReport || languageEvidence);
+    const directlyDemonstrated = Boolean(workEvidence || projectEvidence || calibratedSelfReport || languageEvidence);
     // A bare CV/profile keyword is not enough to suppress a clarification. Ask the user
     // whether they can actually perform the requirement at the level this posting needs.
     if (directlyDemonstrated) return;
@@ -452,7 +460,7 @@ export function getJobClarificationQuestions(job: Job, profile: UserProfileAsses
   if (job.salaryRange && job.salaryRange !== 'N/A' && profile.minSalaryExpectation <= 0) {
     add({ key: jobClarificationKey('Compensation', 'posted-range'), category: 'Compensation', label: 'Posted compensation', prompt: `Is the salary range shown in this job posting acceptable to you?`, required: false });
   }
-  const profileContext = [profile.cvSummary, profile.workExperience, profile.cvRawText, ...(profile.educationBackground || []), ...(profile.achievements || []), ...(profile.notableProjects || []), ...(profile.certifications || []), ...getSupplementalExperienceEntries(profile).map(item => item.text)].filter(Boolean).join(' ');
+  const profileContext = [profile.cvSummary, profile.workExperience, profile.cvRawText, ...(profile.educationBackground || []), ...(profile.notableProjects || []), ...getSupplementalExperienceEntries(profile).map(item => item.text)].filter(Boolean).join(' ');
   const alreadyStructured = (line: string) => /\b(?:years? of experience|\d+\+? years?|bachelor|master|phd|degree|diploma|visa|work authorization|salary|compensation|remote|hybrid|on.?site)\b/i.test(line)
     || skillSignals.some(skill => containsEvidencePhrase(line, skill))
     || (job.requiredEducation || []).some(item => containsEvidencePhrase(line, item));
@@ -637,9 +645,9 @@ function transferableEvidence(signal: string, profile: UserProfileAssessment): S
 }
 
 function evidenceStrength(signal: string, profile: UserProfileAssessment, jobId?: string): SignalEvidence | null {
-  const workLines = [...(profile.workExperience || '').split(/\r?\n/).filter(Boolean), ...(profile.workHistory || []).flatMap(entry => [entry.role, entry.description, ...(entry.achievements || [])])];
+  const workLines = [...(profile.workExperience || '').split(/\r?\n/).filter(Boolean), ...(profile.workHistory || []).flatMap(entry => [entry.role, entry.description])];
   const work = lineEvidence(workLines, signal, 'Work history');
-  const projectLines = [...(profile.notableProjects || []), ...(profile.achievements || [])];
+  const projectLines = [...(profile.notableProjects || [])];
   const projects = lineEvidence(projectLines, signal, 'Project evidence');
   const supplementalMatches = getSupplementalExperienceEntries(profile).filter(item => containsEvidencePhrase(item.text, signal));
   const supplementalExperience: SignalEvidence | null = supplementalMatches.length ? (() => {
@@ -661,9 +669,6 @@ function evidenceStrength(signal: string, profile: UserProfileAssessment, jobId?
     : null;
   const tools = (profile.tools || []).some(item => signalMatches(item, signal))
     ? { score: 49, source: 'Tools & systems', label: 'Tool or system recorded in the profile; confirm practical depth and recent use.' }
-    : null;
-  const certifications = (profile.certifications || []).some(item => containsEvidencePhrase(item, signal))
-    ? { score: 63, source: 'Certification', label: 'A certification record is relevant to this capability; it does not independently prove applied proficiency.' }
     : null;
   const languageRecord = (profile.languageProficiency || []).find(item => signalMatches(item.language, signal) && item.level !== 'Not assessed');
   const languageScore = languageRecord ? (() => {
@@ -692,13 +697,13 @@ function evidenceStrength(signal: string, profile: UserProfileAssessment, jobId?
     ? { score: 44, source: 'Custom profile evidence', label: 'A custom profile field contains a related signal. Review its wording and source before relying on it.' }
     : null;
   const adjacent = transferableEvidence(signal, profile);
-  const hasDirectJobEvidence = Boolean(work || projects || certifications || languageScore || custom);
+  const hasDirectJobEvidence = Boolean(work || projects || languageScore || custom);
   const hasCalibratedSkillRecord = Boolean(structuredSkill);
   // A required skill with no evidence remains unknown until the job-specific prompt is answered.
   // A defensible adjacent-skill signal may be displayed as transferable, but never as direct proof.
   if (jobId && !hasDirectJobEvidence && !hasCalibratedSkillRecord && !adjacent && !supplementalExperience) return null;
   const education = educationEvidence(signal, profile.educationBackground || []);
-  const candidates = [work, projects, structured, core, supporting, tools, certifications, languageScore, custom, summary, education, jobConfirmed, adjacent, supplementalExperience].filter((item): item is SignalEvidence => Boolean(item));
+  const candidates = [work, projects, structured, core, supporting, tools, languageScore, custom, summary, education, jobConfirmed, adjacent, supplementalExperience].filter((item): item is SignalEvidence => Boolean(item));
   if (!candidates.length) return null;
   candidates.sort((a, b) => b.score - a.score);
   const distinctSources = new Set(candidates.map(item => item.source)).size;
@@ -741,7 +746,7 @@ export function calculateSkillFit(job: Job, profile: UserProfileAssessment): Sco
     ...preferred.map(signal => ({ signal, priority: 'Preferred' as const, weight: 1.7 })),
     ...additionalSignals.map(signal => ({ signal, priority: 'Additional' as const, weight: 0.7 }))
   ];
-  const hasProfileEvidence = Boolean(profile.jobClarifications?.some(item => item.jobId === job.id) || profile.skillRecords?.length || profile.primarySkills?.length || profile.secondarySkills?.length || profile.tools?.length || profile.workExperience || profile.workHistory?.length || profile.cvSummary || profile.notableProjects?.length || profile.achievements?.length || profile.certifications?.length || profile.volunteering?.length || profile.training?.length || profile.awards?.length || profile.publications?.length || profile.additionalInformation?.length || profile.cvAdditionalSections?.length || profile.customFields?.some(field => field.enabled !== false && field.value.trim()) || profile.educationBackground?.length);
+  const hasProfileEvidence = Boolean(profile.jobClarifications?.some(item => item.jobId === job.id) || profile.skillRecords?.length || profile.primarySkills?.length || profile.secondarySkills?.length || profile.tools?.length || profile.workExperience || profile.workHistory?.length || profile.cvSummary || profile.notableProjects?.length || profile.volunteering?.length || profile.awards?.length || profile.publications?.length || profile.additionalInformation?.length || profile.cvAdditionalSections?.length || profile.customFields?.some(field => field.enabled !== false && field.value.trim()) || profile.educationBackground?.length);
   if (!signalRows.length || !hasProfileEvidence) return unscored(
     'A defensible skill-fit score needs identifiable role capabilities and usable candidate evidence. Missing profile facts are not interpreted as lack of ability.',
     [!signalRows.length ? 'The posting did not yield usable skills or capability signals.' : 'Add CV work history, project examples, education and confirmed skills.']
@@ -1015,17 +1020,17 @@ function boundedDepth(length: number, low: number, medium: number, high: number)
   return 18;
 }
 function profileCompleteness(profile: UserProfileAssessment): number {
-  const work = `${profile.workExperience || ''} ${(profile.workHistory || []).map(item => `${item.role} ${item.description} ${(item.achievements || []).join(' ')}`).join(' ')}`.trim();
+  const work = `${profile.workExperience || ''} ${(profile.workHistory || []).map(item => `${item.role} ${item.description}`).join(' ')}`.trim();
   const summary = (profile.cvSummary || '').trim();
-  const projects = [...(profile.notableProjects || []), ...(profile.achievements || []), ...(profile.workHistory || []).flatMap(item => item.achievements || []), ...getSupplementalExperienceEntries(profile).map(item => item.text)].join(' ').trim();
-  const skillCount = ((profile.skillRecords || []).length || (profile.primarySkills?.length || 0) + (profile.secondarySkills?.length || 0)) + (profile.tools?.length || 0) + (profile.certifications?.length || 0) + (profile.customFields || []).filter(field => field.enabled !== false && field.value.trim()).length;
+  const projects = [...(profile.notableProjects || []), ...getSupplementalExperienceEntries(profile).map(item => item.text)].join(' ').trim();
+  const skillCount = ((profile.skillRecords || []).length || (profile.primarySkills?.length || 0) + (profile.secondarySkills?.length || 0)) + (profile.tools?.length || 0) + (profile.customFields || []).filter(field => field.enabled !== false && field.value.trim()).length;
   const educationText = (profile.educationBackground || []).join(' ').trim();
   const weighted = [
     { score: profile.targetRole?.trim() ? 100 : 0, weight: 8 },
     { score: boundedDepth(educationText.length, 12, 36, 90), weight: 14 },
     { score: boundedDepth(work.length, 80, 240, 620), weight: 22 },
     { score: boundedDepth(projects.length, 45, 160, 420), weight: 18 },
-    { score: Math.min(100, skillCount * 10 + (profile.certifications?.length || 0) * 5), weight: 16 },
+    { score: Math.min(100, skillCount * 10), weight: 16 },
     { score: boundedDepth(summary.length, 35, 100, 240), weight: 8 },
     { score: profile.yearsOfExperience > 0 ? (profile.experienceEvidence && profile.experienceEvidence !== 'Not stated' ? 100 : 70) : 0, weight: 7 },
     { score: (profile.preferredWorkType !== 'Not specified' ? 35 : 0) + (profile.salaryCurrency && profile.salaryCurrency !== 'Not specified' && profile.minSalaryExpectation > 0 ? 35 : 0) + (profile.workAuthorizationCountries?.length ? 20 : 0) + (profile.preferredIndustries?.length ? 10 : 0), weight: 7 }
@@ -1055,9 +1060,8 @@ export function getProfileEvidenceGaps(profile: UserProfileAssessment): string[]
   if (!profile.targetRole) gaps.push('Set a target role or role family so career direction can be assessed.');
   if (!profile.educationBackground?.length) gaps.push('Add degree, discipline and institution to assess education fit.');
   if (!profile.workExperience?.trim() && !profile.workHistory?.length) gaps.push('Add role-by-role work history with responsibilities and outcomes.');
-  if (!profile.notableProjects?.length && !profile.workHistory?.some(item => item.achievements?.length)) gaps.push('Add 2–3 projects with your contribution, method and result.');
+  if (!profile.notableProjects?.length) gaps.push('Add 2–3 relevant projects with your contribution, method and scope.');
   if (!(profile.primarySkills?.length || profile.secondarySkills?.length || profile.tools?.length)) gaps.push('Add confirmed core and supporting skills, plus relevant tools or systems.');
-  if (!(profile.achievements?.length || profile.workHistory?.some(item => item.achievements.length))) gaps.push('Add evidence of actions, ownership and outcomes, with real measures where available.');
   if (!profile.industryExperience?.length) gaps.push('Name the industries, customer types or operating environments you have actually worked in.');
   if (!profile.workAuthorizationCountries?.length && !profile.workAuthorizationDetails?.trim()) gaps.push('Add self-declared work-authorization details only where relevant; do not infer this from nationality or residence.');
   if (!profile.yearsOfExperience) gaps.push('Confirm total relevant experience and whether it includes internships or project work.');
@@ -1136,19 +1140,79 @@ function buildJobApplicationPathway(
   return { mode, summary, steps, applicationReadiness };
 }
 
-/** Builds a role-specific decision view. Scores, evidence confidence and suggested actions are intentionally separate. */
+function buildBlockedFactorAssessment(
+  profile: UserProfileAssessment,
+  eligibility: JobEligibilityAssessment
+): JobFitFactorAssessment {
+  const weights = normalizeAssessmentWeights(profile.assessmentWeights);
+  const factors: JobFitFactor[] = ASSESSMENT_FACTOR_DEFINITIONS.map(definition => ({
+    id: definition.id,
+    label: definition.label,
+    definition: definition.definition,
+    rating: null,
+    weight: weights[definition.id],
+    evidenceQuality: 'Missing',
+    explanation: 'Not assessed because the Work & Eligibility gate returned NO.',
+    supportingEvidence: [],
+    gaps: eligibility.decisionReasons
+  }));
+  return {
+    overallRating: null,
+    overallLabel: 'Not enough evidence',
+    factors,
+    ratedFactorCount: 0,
+    weightedFactorCount: 0,
+    totalFactors: ASSESSMENT_FACTOR_DEFINITIONS.length,
+    confidence: 'Insufficient',
+    eligibility,
+    strengths: [],
+    priorityGaps: eligibility.decisionReasons,
+    nextActions: [
+      'Resolve the work or eligibility conflict above, or correct the saved job/profile facts if they are inaccurate.',
+      ...eligibility.caveats
+    ],
+    methodologyNote: 'The Work & Eligibility gate returned NO. Capability analysis and all role-fit scoring are intentionally paused, so no misleading score is displayed. Resolve the stated blocker and the job will be assessed across the eight saved weighted factors.'
+  };
+}
+
+/** Builds a role-specific decision view. The eligibility gate always runs before capability scoring. */
 export function assessJob(job: Job, profile: UserProfileAssessment, matchingConnectionsCount = 0): JobAssessmentResult {
+  const eligibility = assessJobEligibility(job, profile);
+  if (eligibility.assessmentDecision === 'No') {
+    const factorAssessment = buildBlockedFactorAssessment(profile, eligibility);
+    const applicationPathway = buildJobApplicationPathway(job, profile, factorAssessment, true);
+    return {
+      jobId: job.id,
+      notScored: true,
+      workProgress: computeWorkProgress(job, matchingConnectionsCount),
+      strategicAction: 'High Friction - Caution',
+      calculatedAt: new Date().toISOString(),
+      evidenceConfidence: 'Insufficient',
+      evidenceCoverage: 0,
+      decisionLabel: 'High practical friction',
+      decisionSummary: `NO · Assessment paused. ${eligibility.decisionReasons.join(' ')}`,
+      decisionRationale: [
+        'Work & Eligibility gate: NO. The capability assessment was not run.',
+        ...eligibility.decisionReasons,
+        ...eligibility.caveats.map(item => `Caveat: ${item}`)
+      ],
+      nextActions: factorAssessment.nextActions,
+      applicationPathway,
+      factorAssessment
+    };
+  }
+
   const skillFit = calculateSkillFit(job, profile);
-  const factorAssessment = buildFactorAssessment(job, profile, skillFit);
-  // Coverage describes how much of the ten-factor model could be rated; it is not a fit score.
+  const factorAssessment = buildFactorAssessment(job, profile, skillFit, eligibility);
   const evidenceCoverage = Math.round((factorAssessment.ratedFactorCount / factorAssessment.totalFactors) * 100);
-  const evidenceConfidence: JobAssessmentResult['evidenceConfidence'] = factorAssessment.confidence;
   const careerAlignmentGaps = factorAssessment.factors.find(factor => factor.id === 'careerAlignment')?.gaps || [];
   const hardPreferenceConflicts = careerAlignmentGaps.filter(gap => /Matches an excluded (role|industry) preference:/i.test(gap));
   const hasHardPreferenceConflict = hardPreferenceConflicts.length > 0;
   const decisionRationale = [
+    'Work & Eligibility gate: YES. Capability assessment was permitted.',
+    ...eligibility.caveats.slice(0, 3).map(item => `Caveat: ${item}`),
     `Role alignment: ${factorAssessment.overallRating === null ? 'not rated' : `${factorAssessment.overallRating}/10 · ${factorAssessment.overallLabel.toLowerCase()}`}.`,
-    `${factorAssessment.ratedFactorCount} of ${factorAssessment.totalFactors} factors have evidence; ${factorAssessment.weightedFactorCount ?? factorAssessment.ratedFactorCount} enabled factors contribute to the overall rating. Evidence confidence is ${factorAssessment.confidence.toLowerCase()}.`,
+    `${factorAssessment.ratedFactorCount} of ${factorAssessment.totalFactors} factors have evidence; all eight saved 1–5 weights are applied directly. Evidence confidence is ${factorAssessment.confidence.toLowerCase()}.`,
     `Eligibility: ${factorAssessment.eligibility.status.toLowerCase()}.`,
     ...hardPreferenceConflicts.slice(0, 2).map(item => `Hard preference conflict: ${item}`),
     ...factorAssessment.strengths.slice(0, 2).map(item => `Evidence strength: ${item}`),
@@ -1160,20 +1224,20 @@ export function assessJob(job: Job, profile: UserProfileAssessment, matchingConn
     ...factorAssessment.nextActions,
     ...(hardPreferenceConflicts.length ? ['Do not prioritize this posting unless the conflicting requirement is confirmed to be absent or the profile exclusion is intentionally changed.'] : []),
     ...(hasTransferableEvidence ? ['Translate adjacent experience into this role only where the underlying work is genuinely equivalent; do not relabel adjacent skills as direct experience.'] : []),
-    ...(factorAssessment.eligibility.status === 'Needs verification' ? ['Confirm the unresolved work-location or authorization condition before investing heavily or applying.'] : []),
-    ...(factorAssessment.confidence === 'Low' || factorAssessment.confidence === 'Insufficient' ? ['Improve the evidence base before relying on this assessment: add work history, achievements, education and job-specific requirements.'] : []),
-    ...((factorAssessment.overallRating || 0) >= 8 && factorAssessment.eligibility.status !== 'Potential blocker' && factorAssessment.eligibility.status !== 'Needs verification' && !hasHardPreferenceConflict ? ['Prioritize a tailored application. Lead with the strongest directly evidenced work or project example, not a generic skills list.'] : [])
+    ...(eligibility.caveats.length ? ['Confirm the unresolved work-location, authorization or job-condition caveats before investing heavily or applying.'] : []),
+    ...(factorAssessment.confidence === 'Low' || factorAssessment.confidence === 'Insufficient' ? ['Improve the evidence base before relying on this assessment: add relevant work history, projects, education and job-specific requirements.'] : []),
+    ...((factorAssessment.overallRating || 0) >= 8 && !hasHardPreferenceConflict ? ['Prioritize a tailored application. Lead with the strongest directly evidenced work or project example, not a generic skills list.'] : [])
   ]);
   if (!nextActions.length) nextActions.push('Review the source posting and confirm that the extracted requirements accurately represent the employer’s actual screening criteria.');
   let decisionLabel: JobAssessmentResult['decisionLabel'] = 'Selective opportunity';
   const rating = factorAssessment.overallRating;
-  if (hasHardPreferenceConflict || factorAssessment.eligibility.status === 'Potential blocker') decisionLabel = 'High practical friction';
-  else if (factorAssessment.eligibility.status === 'Needs verification' || factorAssessment.confidence === 'Insufficient' || factorAssessment.confidence === 'Low') decisionLabel = rating === null ? 'Insufficient evidence' : 'Validate before prioritizing';
+  if (hasHardPreferenceConflict) decisionLabel = 'High practical friction';
+  else if (factorAssessment.confidence === 'Insufficient' || factorAssessment.confidence === 'Low') decisionLabel = rating === null ? 'Insufficient evidence' : 'Validate before prioritizing';
   else if (rating === null) decisionLabel = 'Insufficient evidence';
   else if (rating <= 4) decisionLabel = 'Build capability evidence first';
   else if (rating >= 8) decisionLabel = 'Priority application';
   else if (rating >= 6) decisionLabel = 'Credible stretch';
-  const decisionSummary = `${decisionLabel}: ${rating === null ? 'Not enough evidence to rate' : `${rating}/10 · ${factorAssessment.overallLabel}`}. ${factorAssessment.ratedFactorCount} of ${factorAssessment.totalFactors} factors have evidence (${factorAssessment.weightedFactorCount ?? factorAssessment.ratedFactorCount} enabled). Evidence confidence is ${factorAssessment.confidence.toLowerCase()}. Eligibility: ${factorAssessment.eligibility.status.toLowerCase()}.`;
+  const decisionSummary = `YES · Capability assessment completed. ${decisionLabel}: ${rating === null ? 'Not enough evidence to rate' : `${rating}/10 · ${factorAssessment.overallLabel}`}. ${factorAssessment.ratedFactorCount} of ${factorAssessment.totalFactors} factors have evidence. Evidence confidence is ${factorAssessment.confidence.toLowerCase()}.`;
   const applicationPathway = buildJobApplicationPathway(job, profile, factorAssessment, hasHardPreferenceConflict);
   let strategicAction: JobAssessmentResult['strategicAction'] = 'Schedule Tailored Prep';
   if (decisionLabel === 'Priority application') strategicAction = 'Apply Immediately';
@@ -1182,7 +1246,9 @@ export function assessJob(job: Job, profile: UserProfileAssessment, matchingConn
   return {
     jobId: job.id, notScored: rating === null,
     workProgress: computeWorkProgress(job, matchingConnectionsCount), strategicAction,
-    calculatedAt: new Date().toISOString(), evidenceConfidence: factorAssessment.confidence === 'Insufficient' ? 'Insufficient' : factorAssessment.confidence === 'High' ? 'High' : factorAssessment.confidence === 'Moderate' ? 'Moderate' : 'Low', evidenceCoverage,
+    calculatedAt: new Date().toISOString(),
+    evidenceConfidence: factorAssessment.confidence === 'Insufficient' ? 'Insufficient' : factorAssessment.confidence === 'High' ? 'High' : factorAssessment.confidence === 'Moderate' ? 'Moderate' : 'Low',
+    evidenceCoverage,
     decisionLabel, decisionSummary, decisionRationale, nextActions: unique([...factorAssessment.nextActions, ...nextActions]),
     applicationPathway,
     factorAssessment
@@ -1229,56 +1295,6 @@ function industryAliases(industry: string): string[] {
   };
   const key = normalizeSignal(industry);
   return map[key] || [industry.toLowerCase()];
-}
-
-function achievementEvidenceScore(profile: UserProfileAssessment, job: Job): { score: number | null; evidence: string[]; gaps: string[] } {
-  const lines = [
-    ...(profile.achievements || []),
-    ...(profile.workHistory || []).flatMap(item => [...(item.achievements || []), item.description]),
-    ...(profile.notableProjects || []),
-    profile.workExperience || '',
-    ...getSupplementalExperienceEntries(profile).map(item => `${item.category}: ${item.text}`)
-  ].join('\n').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const substantive = lines.filter(line => line.length >= 18);
-  if (!substantive.length) return { score: null, evidence: [], gaps: ['Add achievements or work examples with your contribution and result.'] };
-
-  const roleText = [
-    job.title, job.department, job.description,
-    ...(job.responsibilities || []), ...(job.requirements || []),
-    ...(job.requiredSkills || []), ...(job.preferredSkills || []), ...(job.tags || [])
-  ].join(' ');
-  const roleSignals = unique([
-    ...(job.requiredSkills || []), ...(job.preferredSkills || []), ...(job.tags || []),
-    job.department, job.industry
-  ].filter(value => value && value !== 'Unclassified'));
-  const relevant = substantive.filter(line =>
-    roleSignals.some(signal => signalMatches(signal, line)) ||
-    (contextualRelevance(line, roleText) ?? 0) >= 36
-  );
-  if (!relevant.length) {
-    return {
-      score: null,
-      evidence: [],
-      gaps: ['Your profile contains achievements, but none is clearly connected to this posting yet. Link a genuine outcome to one of the role’s responsibilities or required capabilities.']
-    };
-  }
-
-  const action = relevant.filter(line => /\b(led|built|managed|analysed|analyzed|delivered|increased|reduced|improved|launched|created|supported|coordinated|negotiated|implemented|prepared|designed|executed|owned|automated|developed|researched|evaluated|presented|advised|generated|optimized|optimised|streamlined|trained|mentored|maintained|monitored|forecasted|modeled|modelled|secured|achieved|resolved|introduced|transformed)\b/i.test(line));
-  const metrics = relevant.filter(line => /(?:\b\d+(?:\.\d+)?\s*(?:%|k|m|million|thousand|hours?|days?|weeks?|months?|years?|clients?|users?|projects?|accounts?|employees?|people)\b|[$৳€£]\s*\d)/i.test(line));
-  const ownership = relevant.filter(line => /\b(owned|led|managed|headed|spearheaded|independently|end-to-end|cross-functional|responsible for)\b/i.test(line));
-  const evidence = [
-    `${relevant.length} role-relevant work or project statement(s) identified from ${substantive.length} substantive profile statement(s)`,
-    ...(action.length ? [`${action.length} relevant statement(s) describe a concrete action`] : []),
-    ...(metrics.length ? [`${metrics.length} relevant statement(s) contain measurable scope or outcomes`] : []),
-    ...(ownership.length ? [`${ownership.length} relevant statement(s) indicate ownership or leadership`] : [])
-  ];
-  const score = Math.min(97, 34 + Math.min(3, action.length) * 10 + Math.min(3, metrics.length) * 13 + (ownership.length ? 8 : 0));
-  const gaps = [
-    ...(!action.length ? ['Clarify what you personally did in the role-relevant example, rather than listing the task only.'] : []),
-    ...(!metrics.length ? ['Add genuine scale, volume, time saved, revenue, quality or delivery outcomes where available.'] : []),
-    ...(!ownership.length ? ['Clarify ownership, decision-making scope or stakeholders where relevant.'] : [])
-  ];
-  return { score, evidence, gaps };
 }
 
 function assessEligibility(job: Job, profile: UserProfileAssessment): JobEligibilityAssessment {
@@ -1342,7 +1358,103 @@ function assessEligibility(job: Job, profile: UserProfileAssessment): JobEligibi
         ? 'No conflict was found in the recorded eligibility information. This is not legal verification or an employer decision.'
         : 'No explicit eligibility restriction was identified in the available posting. Confirm country-specific conditions before applying.';
 
-  return { status, blockers, uncertainties, explanation };
+  return {
+    status, blockers, uncertainties, explanation,
+    assessmentDecision: blockers.length ? 'No' : 'Yes',
+    decisionReasons: [...blockers],
+    caveats: [...uncertainties]
+  };
+}
+
+/** Runs before capability scoring. Missing facts remain caveats; only known conflicts return NO. */
+function assessJobEligibility(job: Job, profile: UserProfileAssessment): JobEligibilityAssessment {
+  let base = assessEligibility(job, profile);
+  const country = countryFromLocation(job.location || '');
+  const currentCountry = countryFromLocation(profile.profileLocation || '') || 'your current country';
+  const remoteScopeQuestionKey = country && job.workStyle === 'Remote' && !hasWorldwideRemoteScope(job)
+    ? jobClarificationKey('Eligibility', `remote work from ${currentCountry}`)
+    : null;
+  const remoteScopeAnswer = remoteScopeQuestionKey ? clarificationFor(profile, job.id, remoteScopeQuestionKey) : null;
+  if (remoteScopeAnswer === 'Yes') {
+    const uncertainties = base.uncertainties.filter(item => !/remote.*(country|location)|remote does not automatically mean worldwide/i.test(item));
+    base = { ...base, uncertainties, explanation: 'You self-confirmed that this employer accepts remote work from your recorded location. This is a self-report, not employer or legal verification.' };
+  } else if (remoteScopeAnswer === 'No') {
+    base = {
+      ...base,
+      status: 'Potential blocker',
+      blockers: [...base.blockers, `The employer does not accept candidates working remotely from ${currentCountry} for this posting, based on your job-specific response.`],
+      uncertainties: base.uncertainties.filter(item => !/remote.*(country|location)|remote does not automatically mean worldwide/i.test(item)),
+      explanation: 'Your job-specific response indicates that the employer excludes your location. Confirm with the employer if the source wording is ambiguous.'
+    };
+  }
+  const authorizationAnswer = country ? clarificationFor(profile, job.id, jobClarificationKey('Eligibility', `authorization ${country}`)) : null;
+  if (authorizationAnswer === 'Yes') {
+    base = { ...base, status: 'Eligible', blockers: [], uncertainties: [], explanation: `You confirmed that you are authorized to work in ${country} for this specific posting. This is a self-attestation, not a document check.` };
+  } else if (authorizationAnswer === 'No') {
+    base = { ...base, status: 'Potential blocker', blockers: [...base.blockers, `You confirmed that you are not currently authorized to work in ${country}.`], explanation: 'Your job-specific response indicates that you are not currently authorized to work in this country. Confirm whether sponsorship is available.' };
+  }
+
+  const reasons = [...base.blockers];
+  const caveats = [...base.uncertainties];
+  const jobText = [job.title, job.department, job.description, ...(job.requirements || []), ...(job.responsibilities || []), ...(job.perks || []), ...(job.tags || [])].join(' ');
+  const excludedRoles = (profile.excludedRoleKeywords || []).filter(value => value.trim() && containsActivePreferencePhrase(jobText, value));
+  excludedRoles.forEach(value => reasons.push(`The posting matches your explicit role exclusion: “${value}”.`));
+
+  const excludedIndustry = (profile.excludedIndustries || []).some(value => {
+    const target = normalizeSignal(value);
+    const actual = normalizeSignal(job.industry);
+    return target && (target === actual || industryAliases(value).some(alias => {
+      const aliasText = normalizeSignal(alias);
+      return aliasText === actual || (aliasText.length >= 4 && actual.includes(aliasText)) || (actual.length >= 4 && aliasText.includes(actual));
+    }));
+  });
+  if (excludedIndustry) reasons.push(`The posting belongs to an industry you explicitly excluded: ${job.industry}.`);
+
+  const workStyleAnswer = clarificationFor(profile, job.id, jobClarificationKey('Work preference', 'work-style'));
+  const acceptedStyles = profile.preferredWorkStyles || [];
+  if (workStyleAnswer === 'No') {
+    reasons.push(`You answered NO to the ${job.workStyle.toLowerCase()} arrangement for this specific role.`);
+  } else if (workStyleAnswer !== 'Yes' && job.workStyle !== 'Not stated' && acceptedStyles.length && !acceptedStyles.includes(job.workStyle)) {
+    reasons.push(`The posting is ${job.workStyle}, outside the work arrangements you selected as acceptable (${acceptedStyles.join(', ')}).`);
+  }
+  if (workStyleAnswer !== 'Yes' && profile.preferredWorkType === 'Remote Only' && job.workStyle !== 'Not stated' && job.workStyle !== 'Remote') {
+    reasons.push(`Your profile is set to Remote Only, but this posting is ${job.workStyle}.`);
+  }
+
+  const acceptedEmployment = profile.preferredEmploymentTypes || [];
+  if (job.type && job.type !== 'Not stated' && acceptedEmployment.length && !acceptedEmployment.some(value => normalizeSignal(value) === normalizeSignal(job.type))) {
+    reasons.push(`The employment type “${job.type}” is outside your selected acceptable types (${acceptedEmployment.join(', ')}).`);
+  }
+
+  const preferredLocations = profile.preferredLocations || [];
+  const location = normalizeSignal(job.location || '');
+  const isRemote = job.workStyle === 'Remote' || /\b(remote|worldwide|global remote|work from anywhere)\b/i.test(job.location || '');
+  if (!isRemote && location && preferredLocations.length) {
+    const locationMatches = preferredLocations.some(value => {
+      const preferred = normalizeSignal(value);
+      return preferred && (location.includes(preferred) || preferred.includes(location));
+    });
+    if (!locationMatches && profile.relocationPreference === 'Not open') {
+      reasons.push(`The role is located at “${job.location}”, outside your accepted locations, and your relocation preference is Not open.`);
+    } else if (!locationMatches && profile.relocationPreference !== 'Open') {
+      caveats.push(`The role location (${job.location}) is outside your preferred locations. Confirm commute or relocation feasibility.`);
+    }
+  }
+
+  const uniqueReasons = unique(reasons);
+  const decision: 'Yes' | 'No' = uniqueReasons.length ? 'No' : 'Yes';
+  return {
+    ...base,
+    status: decision === 'No' ? 'Potential blocker' : base.status,
+    blockers: decision === 'No' ? uniqueReasons : base.blockers,
+    uncertainties: unique(caveats),
+    assessmentDecision: decision,
+    decisionReasons: uniqueReasons,
+    caveats: unique(caveats),
+    explanation: decision === 'No'
+      ? 'NO: a recorded work, location, exclusion or eligibility condition conflicts with this posting. Capability assessment and role-fit scoring are paused. Review the reasons below; this is a practical fit decision, not a legal determination.'
+      : 'YES: no known hard work or eligibility conflict was found, so the role can proceed to capability assessment. Unresolved facts remain visible as caveats; YES is not legal clearance or an employer eligibility confirmation.'
+  };
 }
 
 /** Compares user-selected work-life preferences only with facts explicitly present in the posting. */
@@ -1590,9 +1702,8 @@ function specialistSoftwareEvidence(job: Job, profile: UserProfileAssessment): {
   const learning = roleMatchedTechnicalSkills.some(item => item.proficiency === 'Learning');
   const workAndProjectText = [
     profile.workExperience || '',
-    ...(profile.workHistory || []).flatMap(item => [item.role, item.description, ...(item.achievements || [])]),
-    ...(profile.notableProjects || []),
-    ...(profile.achievements || [])
+    ...(profile.workHistory || []).flatMap(item => [item.role, item.description]),
+    ...(profile.notableProjects || [])
   ].join(' ');
   const codeDeliveryEvidence = /\b(software engineer|software developer|frontend|front-end|backend|back-end|full[- ]stack|web developer|mobile developer|programmer|devops|site reliability|application developer)\b/i.test(workAndProjectText)
     || /\b(built|developed|programmed|coded|debugged|deployed|architected|shipped|maintained|implemented)\b.{0,100}\b(software|application|website|web app|mobile app|api|backend|frontend|database|codebase|code|program|platform)\b/i.test(workAndProjectText);
@@ -1607,12 +1718,12 @@ function specialistSoftwareEvidence(job: Job, profile: UserProfileAssessment): {
   return { cap: 2, gap: 'No role-matched software-development skill, technical education or software delivery work/project evidence is recorded in your profile.' };
 }
 
-function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFit: ScoreBreakdown): JobFitFactorAssessment {
+function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFit: ScoreBreakdown, eligibility: JobEligibilityAssessment): JobFitFactorAssessment {
   const definitions = ASSESSMENT_FACTOR_DEFINITIONS;
   const roleText = [job.title, job.department, ...(job.responsibilities || []), ...(job.requirements || []), ...(job.requiredSkills || [])].join(' ');
   const customRoleEvidence = (profile.customFields || []).filter(field => field.enabled !== false && /work|role|responsib|industry|sector|achievement|project|experience|capability/i.test(`${field.label} ${field.category || ''}`)).map(field => `${field.label}: ${field.value}`);
-  const workText = [profile.workExperience || '', ...(profile.workHistory || []).map(item => `${item.role} ${item.employer || ''} ${item.description} ${(item.achievements || []).join(' ')}`), ...customRoleEvidence].join('\n');
-  const projectText = [...(profile.notableProjects || []), ...(profile.achievements || [])].join('\n');
+  const workText = [profile.workExperience || '', ...(profile.workHistory || []).map(item => `${item.role} ${item.employer || ''} ${item.description}`), ...customRoleEvidence].join('\n');
+  const projectText = [...(profile.notableProjects || [])].join('\n');
   const supplementalExperienceText = getSupplementalExperienceEntries(profile).map(item => `${item.category}: ${item.text}`).join('\n');
   const workRelevance = contextualRelevance(workText, roleText);
   const projectRelevanceScore = contextualRelevance(projectText, roleText);
@@ -1682,50 +1793,6 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     ? Math.min(88, 58 + transferableRows.length * 7)
     : null;
 
-  let eligibility = assessEligibility(job, profile);
-  const country = countryFromLocation(job.location || '');
-  const currentCountry = countryFromLocation(profile.profileLocation || '') || 'your current country';
-  const remoteScopeQuestionKey = country && job.workStyle === 'Remote' && !hasWorldwideRemoteScope(job)
-    ? jobClarificationKey('Eligibility', `remote work from ${currentCountry}`)
-    : null;
-  const remoteScopeAnswer = remoteScopeQuestionKey ? clarificationFor(profile, job.id, remoteScopeQuestionKey) : null;
-  if (remoteScopeAnswer === 'Yes') {
-    const remaining = eligibility.uncertainties.filter(item => !/remote.*(country|location)|remote does not automatically mean worldwide/i.test(item));
-    eligibility = {
-      status: eligibility.blockers.length ? 'Potential blocker' : remaining.length ? 'Needs verification' : 'No explicit restriction found',
-      blockers: eligibility.blockers,
-      uncertainties: remaining,
-      explanation: 'You self-confirmed that the employer accepts remote work from your recorded location. This is not an employer verification or a legal work-authorization check.'
-    };
-  } else if (remoteScopeAnswer === 'No') {
-    eligibility = {
-      status: 'Potential blocker',
-      blockers: [`The employer does not accept candidates working remotely from ${currentCountry} for this posting, based on your job-specific response.`],
-      uncertainties: eligibility.uncertainties.filter(item => !/remote.*(country|location)|remote does not automatically mean worldwide/i.test(item)),
-      explanation: 'Your job-specific response indicates that the employer’s remote-country policy excludes your location. Confirm with the employer if the source wording is ambiguous.'
-    };
-  }
-  const authorizationAnswer = country ? clarificationFor(profile, job.id, jobClarificationKey('Eligibility', `authorization ${country}`)) : null;
-  if (authorizationAnswer === 'Yes') eligibility = { status: 'Eligible', blockers: [], uncertainties: [], explanation: `You confirmed that you are authorized to work in ${country} for this specific posting. This is a self-attestation, not a document check.` };
-  else if (authorizationAnswer === 'No') eligibility = { status: 'Potential blocker', blockers: [`You confirmed that you are not currently authorized to work in ${country}.`], uncertainties: [], explanation: 'A job-specific self-confirmed restriction is recorded. Check whether the employer offers sponsorship before applying.' };
-  let workEligibilityRaw: number | null = null;
-  if (eligibility.status === 'Potential blocker') workEligibilityRaw = 12;
-  else if (eligibility.status === 'Needs verification') workEligibilityRaw = 52;
-  else if (eligibility.status === 'Eligible') workEligibilityRaw = 94;
-  else if (eligibility.status === 'No explicit restriction found') workEligibilityRaw = null;
-  const workStyleClarification = clarificationFor(profile, job.id, jobClarificationKey('Work preference', 'work-style'));
-  const acceptedStyles = profile.preferredWorkStyles || [];
-  const workStyleRaw = job.workStyle !== 'Not stated' && profile.preferredWorkType !== 'Not specified'
-    ? profile.preferredWorkType === 'Remote Only' ? (job.workStyle === 'Remote' ? 96 : job.workStyle === 'Hybrid' ? 40 : 12)
-      : profile.preferredWorkType === 'Hybrid Flexible' ? (job.workStyle === 'Hybrid' ? 96 : job.workStyle === 'Remote' ? 88 : 65)
-        : job.workStyle === 'On-site' ? 96 : job.workStyle === 'Hybrid' ? 88 : 78
-    : job.workStyle !== 'Not stated' && acceptedStyles.length
-      ? acceptedStyles.includes(job.workStyle) ? 96 : 18
-      : workStyleClarification === 'Yes' ? 85 : workStyleClarification === 'No' ? 15 : null;
-  const workEligibilityScore = workEligibilityRaw !== null && workStyleRaw !== null
-    ? Math.min(workEligibilityRaw, workStyleRaw)
-    : workEligibilityRaw ?? workStyleRaw;
-
   const targetScore = calculateTargetRoleAlignment(profile.targetRole, job.title);
   const salaryClarification = clarificationFor(profile, job.id, jobClarificationKey('Compensation', 'posted-range'));
   const salaryScore = salaryFit(job, profile) ?? (salaryClarification === 'Yes' ? 80 : salaryClarification === 'No' ? 15 : null);
@@ -1751,7 +1818,6 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     { id: 'responsibilities', rawScore: adjustedResponsibilityScore, support: [workRelevance !== null ? 'Candidate work history compared with role duties' : '', projectRelevanceScore !== null ? 'Project experience compared with role duties' : '', supplementalRelevance !== null ? 'Volunteering, training, awards, publications or additional CV experience used as lower-weight transferable context' : '', otherRequirementAnswers.length ? `${otherRequirementAnswers.length} job-specific requirement(s) explicitly answered` : ''].filter(Boolean), gaps: [...(workRelevance === null ? ['Add role-by-role responsibilities, stakeholders and deliverables.'] : []), ...otherRequirementAnswers.filter(item => item.answer === 'No').map(item => `Requirement not met: ${item.label}`)], explanation: adjustedResponsibilityScore === null ? 'Not rated: there is not enough work, project or explicit requirement evidence to compare against the responsibilities.' : 'Compares described work and project tasks with the responsibilities and explicit job-specific requirement confirmations.' },
     { id: 'skills', rawScore: skillFit.notScored ? null : skillFit.score, support: (skillFit.evidenceDetails || []).filter(item => item.match === 'Direct').slice(0, 5).map(item => `${item.signal}: ${item.source || 'profile evidence'}`), gaps: (skillFit.evidenceDetails || []).filter(item => item.priority === 'Required' && item.match === 'No evidence').slice(0, 5).map(item => `Required skill not evidenced: ${item.signal}`), explanation: skillFit.notScored ? 'Not rated: the posting or candidate profile does not contain enough capability evidence.' : 'Required capabilities carry more weight than preferred and additional signals. A skill label is weaker evidence than a real work or project example.' },
     { id: 'experience', rawScore: yearsScore, support: [profile.experienceEvidence && profile.experienceEvidence !== 'Not stated' ? `${profile.yearsOfExperience} years recorded (${profile.experienceEvidence})` : '', workRelevance !== null ? 'Relevant work context identified' : ''].filter(Boolean), gaps: !profile.yearsOfExperience ? ['Confirm experience duration and distinguish internships, employment and projects.'] : job.minimumYearsExperience && profile.yearsOfExperience < job.minimumYearsExperience ? [`Posting states ${job.minimumYearsExperience} years; profile records ${profile.yearsOfExperience}.`] : [], explanation: yearsScore === null ? 'Not rated: neither a stated minimum nor relevant work-history evidence is available.' : 'Uses stated experience requirements and relevant work context. Tenure alone does not prove scope or quality.' },
-    { id: 'achievements', rawScore: achievement.score, support: achievement.evidence, gaps: achievement.gaps, explanation: achievement.score === null ? 'Not rated: no substantial work or project evidence was found.' : 'Looks for concrete actions, ownership and measurable outcomes. Missing metrics are a documentation gap, not proof of poor performance.' },
     { id: 'education', rawScore: education?.score ?? null, support: (profile.educationBackground || []).slice(0, 4), gaps: !profile.educationBackground?.length ? ['Add exact degree, major and institution.'] : [], explanation: education?.feedback || 'Not rated: no explicit education requirement or role-specific academic relationship could be established.' },
     { id: 'industry', rawScore: industryScore, support: [
       ...explicitIndustry,
@@ -1760,11 +1826,10 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     ], gaps: industryScore !== null && industryScore < 60 ? ['Add the specific sector, customer type, products or operating environment you have worked with.'] : [], explanation: industryScore === null ? 'Not rated: no industry experience was recorded or the posting industry is unclassified.' : 'Checks stated industry exposure and terms appearing in your documented work, rather than assuming that a job title proves sector expertise.' },
     { id: 'seniority', rawScore: seniorityScore, support: [profile.currentSeniority !== 'Not specified' ? `Profile level: ${profile.currentSeniority}` : '', job.experienceLevel !== 'Not stated' ? `Posting level: ${job.experienceLevel}` : ''].filter(Boolean), gaps: seniorityScore !== null && seniorityScore < 55 ? ['Compare the role scope with examples of ownership, autonomy and decision-making.'] : [], explanation: seniorityScore === null ? 'Not rated: one or both seniority levels are missing.' : 'Compares the stated career level with the employer’s role level. A title is only a proxy; responsibility scope still matters.' },
     { id: 'transferability', rawScore: transferableScore, support: transferableRows.slice(0, 6).map(item => `${item.signal} supported by adjacent capability (${item.source || 'profile evidence'})`), gaps: transferableRows.length ? ['Translate adjacent experience into the role only when the underlying work is genuinely comparable.'] : [], explanation: transferableScore === null ? 'Not rated: no adjacent-skill relationship was necessary or confidently identified.' : 'Credits adjacent capabilities cautiously. Transferable does not mean identical or already proven at the same depth.' },
-    { id: 'workEligibility', rawScore: workEligibilityScore, support: [job.workStyle !== 'Not stated' ? `Posting work model: ${job.workStyle}` : '', profile.preferredWorkType !== 'Not specified' ? `Preferred work model: ${profile.preferredWorkType}` : '', acceptedStyles.includes(job.workStyle) ? `Accepted work style: ${job.workStyle}` : workStyleClarification ? `Job-specific work-style response: ${workStyleClarification}` : '', eligibility.status].filter(Boolean), gaps: [...(workStyleRaw !== null && workStyleRaw < 60 ? ['Advertised work arrangement conflicts with your stated preference; check whether flexibility or exceptions are available.'] : []), ...eligibility.blockers, ...eligibility.uncertainties], explanation: eligibility.explanation },
     { id: 'careerAlignment', rawScore: careerScore, support: [targetScore !== null ? `Target direction compared with ${job.title}` : '', salaryScore !== null ? 'Salary floor compared using matching currency and pay period' : '', preferredIndustryMatch ? `Preferred sector includes ${job.industry}` : '', ...preferenceAlignment.evidence, excluded.length ? `Excluded role terms found in the posting: ${excluded.join(', ')}` : '', preferenceAlignment.excludedIndustryMatch ? `Excluded industry preference: ${job.industry}` : ''].filter(Boolean), gaps: [...(targetScore === null ? ['Set a target role or role family to assess direction.'] : []), ...(salaryScore === null ? ['Compensation could not be compared because a comparable salary/currency/pay period is missing.'] : []), ...preferenceAlignment.gaps, ...excluded.map(value => `Matches an excluded role preference: ${value}`), ...(preferenceAlignment.excludedIndustryMatch ? [`Matches an excluded industry preference: ${job.industry}`] : [])], explanation: careerScore === null ? 'Not rated: career direction, work preferences and comparable compensation are not sufficiently specified by the profile and posting.' : hasHardPreferenceConflict ? 'A selected exclusion is explicitly present in the job posting. Treat this as a hard practical conflict even if the capability match is strong; do not prioritize unless the wording is confirmed to be irrelevant or incorrect.' : 'Combines career direction, comparable compensation, preferred sectors and explicit work-life preferences such as employment type, work arrangement, location, company and team environment, travel, management scope, work pace, shifts and ranked personal priorities. Unstated job facts remain unknown, not mismatches. This is a preference signal, not a capability judgement.' }
   ];
 
-  const weights = { ...DEFAULT_ASSESSMENT_WEIGHTS, ...(profile.assessmentWeights || {}) };
+  const weights = normalizeAssessmentWeights(profile.assessmentWeights);
   const factors: JobFitFactor[] = rows.map(row => {
     const definition = definitions.find(item => item.id === row.id)!;
     const support = unique(row.support);
@@ -1775,7 +1840,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
       label: definition.label,
       definition: definition.definition,
       rating,
-      weight: Math.max(0, Math.min(30, Number(weights[row.id] ?? DEFAULT_ASSESSMENT_WEIGHTS[row.id]) || 0)),
+      weight: weights[row.id],
       evidenceQuality: rating === null ? 'Missing' : evidenceQualityFor(support, gaps),
       explanation: row.explanation,
       supportingEvidence: support,
@@ -1789,7 +1854,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     ? weightedRated.reduce((sum, factor) => sum + (factor.rating || 0) * factor.weight, 0) / totalWeight
     : null;
   // Missing factors stay N/R. We do not pull an incomplete assessment toward a neutral 5/10.
-  const coreCapabilityIds = new Set<AssessmentFactorId>(['responsibilities', 'skills', 'experience', 'achievements', 'education']);
+  const coreCapabilityIds = new Set<AssessmentFactorId>(['responsibilities', 'skills', 'experience', 'education']);
   const ratedCoreCapabilities = weightedRated.filter(factor => coreCapabilityIds.has(factor.id)).length;
   const specialistGap = specialistSoftwareEvidence(job, profile);
   const requiredSkillRows = (skillFit.evidenceDetails || []).filter(item => item.priority === 'Required');
@@ -1835,7 +1900,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
     strengths,
     priorityGaps,
     nextActions,
-    methodologyNote: 'Whole-number 1–10 ratings assess evidence-backed alignment, not personal worth, independently tested proficiency or probability of being hired. Missing factors remain N/R and are never pulled toward a neutral score. Explicit required skills without profile support count as gaps in the skills denominator. A publishable overall score requires at least five weighted factors including at least two capability factors (responsibilities, skills, experience, achievements or education). Specialist software-development roles have an additional non-compensatory technical-evidence gate: unrelated preferences, salary or generic transferable language cannot compensate for absent programming capability. Skill levels are candidate self-reports and are not independently verified. High confidence requires at least eight rated factors, seven with Strong or Moderate evidence, two Strong factors, and sufficient profile and posting completeness. A factor with weight zero remains visible and rated, but is excluded from the overall rating.'
+    methodologyNote: 'Whole-number 1–10 ratings assess evidence-backed alignment, not personal worth, independently tested proficiency or probability of being hired. Work & Eligibility is a prior YES/NO gate and is never blended into the capability score. A NO pauses capability scoring and explains the conflict; a YES permits assessment while unresolved facts remain caveats. The eight adjustable factors each use the saved 1–5 Likert multiplier exactly, so 2 and 3 have distinct influence. Missing factors remain N/R and are never pulled toward a neutral score. Explicit required skills without profile support count as gaps in the skills denominator. A publishable overall score requires at least five rated factors including at least two core capabilities (responsibilities, skills, experience or education). Achievements/outcomes, certifications and training are not scoring inputs. Specialist software-development roles retain an additional non-compensatory technical-evidence gate. Skill levels are candidate self-reports and are not independently verified.'
   };
 }
 
