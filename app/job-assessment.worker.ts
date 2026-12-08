@@ -6,7 +6,7 @@ type AssessmentWorkerRequest = {
   profile: UserProfileAssessment;
 };
 
-type AssessmentWorkerResponse = { id: string; result: JobAssessmentResult };
+type AssessmentWorkerResponse = { results: Array<{ id: string; result: JobAssessmentResult }> };
 
 const workerScope = self as unknown as {
   onmessage: ((event: MessageEvent<AssessmentWorkerRequest>) => void) | null;
@@ -15,8 +15,11 @@ const workerScope = self as unknown as {
 
 workerScope.onmessage = (event) => {
   const { items, profile } = event.data;
-  for (const item of items) {
-    const result = assessJob(item.job, profile, item.matchingConnectionsCount);
-    workerScope.postMessage({ id: item.job.id, result });
-  }
+  const results = items.map((item) => ({
+    id: item.job.id,
+    result: assessJob(item.job, profile, item.matchingConnectionsCount)
+  }));
+  // Send one batch so React only needs one state update for this assessment run.
+  workerScope.postMessage({ results });
+  self.close();
 };
