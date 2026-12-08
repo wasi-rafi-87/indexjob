@@ -321,3 +321,10 @@ test('plain text extraction does not guess an employer from arbitrary nearby lin
   assert.equal(parsed.title, 'Marketing Research Analyst');
   assert.equal(parsed.provider, 'Provider not identified');
 });
+
+
+test('pasted webpage navigation is not mistaken for the role title', () => {
+  const parsed = parseOpportunityFromText('Home | Jobs | Sign in\nSenior Market Research Analyst\nCompany: Northstar Analytics\nResponsibilities\nConduct market research and synthesise findings.');
+  assert.equal(parsed.title, 'Senior Market Research Analyst');
+  assert.equal(parsed.provider, 'Northstar Analytics');
+});
