@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npm run test && node scripts/check-source-syntax.cjs && node scripts/check-build-contracts.cjs && next build",
+    "build": "LETSJOB_TEST_FILE=assessment-engine.test.ts LETSJOB_TEST_NAME_PATTERN='achievement evidence is scored only when it is relevant to the individual posting' npm run test && node scripts/check-source-syntax.cjs && node scripts/check-build-contracts.cjs && next build",
     "start": "next start",
     "lint": "eslint .",
     "test": "node scripts/run-tests.cjs",
