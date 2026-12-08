@@ -149,10 +149,16 @@ export function parseOpportunityFromText(rawText: string, options: { sourceUrl?:
   const country = countryLine ? clean(countryLine.split(/[:：-]/).slice(1).join(':')) : (/(global|worldwide|international applicants)/i.test(text) ? 'Global / international' : 'Not stated');
   const mode = /fully online|remote program|online programme|virtual cohort/i.test(text) ? 'Online' : /hybrid/i.test(text) ? 'Hybrid' : /in[- ]person|on[- ]campus|residential|on[- ]site/i.test(text) ? 'On-site' : 'Not stated';
   const duration = (/(?:duration|program length|programme length|length of program)\s*[:：-]?\s*([^\n.]{2,80})/i.exec(text)?.[1] || '').trim() || undefined;
+  const employmentType = lines.find(line => /^(?:employment type|job type|work type)\s*[:：-]/i.test(line))?.split(/[:：-]/).slice(1).join(':').trim() || undefined;
+  const experienceRequirement = lines.find(line => /^(?:experience required|experience requirement|years of experience)\s*[:：-]/i.test(line))?.split(/[:：-]/).slice(1).join(':').trim() || undefined;
+  const salaryRange = lines.find(line => /salary|compensation|remuneration|pay range/i.test(line)) || undefined;
   const description = text.slice(0, 100000);
   return {
     title: titleCandidate || (options.fileName ? options.fileName.replace(/\.[^.]+$/,'') : 'Untitled opportunity'),
     provider: getProvider(lines, titleCandidate),
+    employmentType,
+    experienceRequirement,
+    salaryRange,
     kind,
     country,
     deliveryMode: mode,
@@ -257,7 +263,19 @@ export function parseOpportunityFromHtml(html: string, sourceUrl?: string): Part
     }).filter(Boolean);
     if (placeNames.length) parsed.country = placeNames.join(' / ');
     const employment = Array.isArray(job.employmentType) ? job.employmentType.join(', ') : job.employmentType;
-    if (typeof employment === 'string') parsed.targetLevels = [...(parsed.targetLevels || []), employment];
+    if (typeof employment === 'string') parsed.employmentType = employment;
+    const experience = job.experienceRequirements;
+    if (typeof experience === 'string') parsed.experienceRequirement = experience;
+    else if (experience && typeof experience === 'object') parsed.experienceRequirement = JSON.stringify(experience).slice(0, 240);
+    const salary = job.baseSalary;
+    if (typeof salary === 'string') parsed.salaryRange = salary;
+    else if (salary && typeof salary === 'object') {
+      const salaryRecord = salary as Record<string, unknown>;
+      const value = salaryRecord.value && typeof salaryRecord.value === 'object' ? salaryRecord.value as Record<string, unknown> : null;
+      const amountText = value ? [value.minValue, value.maxValue || value.value].filter(Boolean).join('–') : '';
+      const currency = typeof salaryRecord.currency === 'string' ? salaryRecord.currency : '';
+      if (amountText) parsed.salaryRange = [currency, amountText].filter(Boolean).join(' ');
+    }
     const validThrough = typeof job.validThrough === 'string' ? job.validThrough : '';
     if (/^\d{4}-\d{2}-\d{2}/.test(validThrough)) parsed.deadline = validThrough.slice(0, 10);
   }
