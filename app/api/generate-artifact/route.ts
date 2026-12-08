@@ -31,13 +31,11 @@ function experienceRows(profile: any): string[] {
 function profileSkills(profile: any): string[] {
   const records = Array.isArray(profile?.skillRecords) ? profile.skillRecords : [];
   const structured = records
-    .filter((item: any) => item && item.priority !== 'Interested' && item.evidenceBasis !== 'Not yet evidenced')
     .slice(0, 40)
     .map((item: any) => {
       const name = safeText(item?.name, 90);
       const proficiency = safeText(item?.proficiency, 40);
-      const basis = safeText(item?.evidenceBasis, 60);
-      return name ? `${name}${proficiency && proficiency !== 'Not rated' ? ` · ${proficiency}` : ''}${basis ? ` · ${basis}` : ''}` : '';
+      return name ? `${name}${proficiency ? ` · ${proficiency}` : ''}` : '';
     })
     .filter(Boolean);
   return [...new Set([
