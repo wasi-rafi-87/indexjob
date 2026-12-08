@@ -393,7 +393,7 @@ function getSupplementalExperienceEntries(profile: UserProfileAssessment): Array
     ...(profile.awards || []).map(text => ({ category: 'Awards', text })),
     ...(profile.publications || []).map(text => ({ category: 'Publications', text })),
     ...(profile.additionalInformation || []).map(text => ({ category: 'Additional experience', text })),
-    ...(profile.cvAdditionalSections || []).flatMap(section => [
+    ...(profile.cvAdditionalSections || []).filter(section => !/certification|credential|training|course|workshop|achievement|outcome/i.test(section.heading || '')).flatMap(section => [
       ...(section.content?.trim() ? [{ category: section.heading || 'Additional CV section', text: section.content }] : []),
       ...(section.entries || []).map(text => ({ category: section.heading || 'Additional CV section', text }))
     ])
@@ -1377,7 +1377,8 @@ function assessJobEligibility(job: Job, profile: UserProfileAssessment): JobElig
   const remoteScopeAnswer = remoteScopeQuestionKey ? clarificationFor(profile, job.id, remoteScopeQuestionKey) : null;
   if (remoteScopeAnswer === 'Yes') {
     const uncertainties = base.uncertainties.filter(item => !/remote.*(country|location)|remote does not automatically mean worldwide/i.test(item));
-    base = { ...base, uncertainties, explanation: 'You self-confirmed that this employer accepts remote work from your recorded location. This is a self-report, not employer or legal verification.' };
+    const status: JobEligibilityAssessment['status'] = base.blockers.length ? 'Potential blocker' : uncertainties.length ? 'Needs verification' : 'No explicit restriction found';
+    base = { ...base, status, uncertainties, explanation: 'You self-confirmed that this employer accepts remote work from your recorded location. This is a self-report, not employer or legal verification.' };
   } else if (remoteScopeAnswer === 'No') {
     base = {
       ...base,
@@ -1721,7 +1722,7 @@ function specialistSoftwareEvidence(job: Job, profile: UserProfileAssessment): {
 function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFit: ScoreBreakdown, eligibility: JobEligibilityAssessment): JobFitFactorAssessment {
   const definitions = ASSESSMENT_FACTOR_DEFINITIONS;
   const roleText = [job.title, job.department, ...(job.responsibilities || []), ...(job.requirements || []), ...(job.requiredSkills || [])].join(' ');
-  const customRoleEvidence = (profile.customFields || []).filter(field => field.enabled !== false && /work|role|responsib|industry|sector|project|experience|capability/i.test(`${field.label} ${field.category || ''}`)).map(field => `${field.label}: ${field.value}`);
+  const customRoleEvidence = (profile.customFields || []).filter(field => field.enabled !== false && !/achievement|outcome|award|certification|credential|training|course|workshop/i.test(`${field.label} ${field.category || ''}`) && /work|role|responsib|industry|sector|project|experience|capability/i.test(`${field.label} ${field.category || ''}`)).map(field => `${field.label}: ${field.value}`);
   const workText = [profile.workExperience || '', ...(profile.workHistory || []).map(item => `${item.role} ${item.employer || ''} ${item.description}`), ...customRoleEvidence].join('\n');
   const projectText = [...(profile.notableProjects || [])].join('\n');
   const supplementalExperienceText = getSupplementalExperienceEntries(profile).map(item => `${item.category}: ${item.text}`).join('\n');
