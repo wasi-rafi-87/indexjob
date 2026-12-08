@@ -100,7 +100,7 @@ function looksLikePersonName(line: string): boolean {
 export function nameFromLinkedInProfileUrl(value: string): string {
   try {
     const url = new URL(value);
-    if (!/(^|\\.)linkedin\\.com$/i.test(url.hostname)) return '';
+    if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return '';
     const segments = url.pathname.split('/').filter(Boolean);
     if (!['in', 'pub'].includes((segments[0] || '').toLowerCase())) return '';
     let slug = decodeURIComponent(segments[1] || '');
@@ -132,7 +132,8 @@ export function parseLinkedInProfileContent(text: string, html = ''): LinkedInPa
 
   let name = '';
   const nameIndex = lines.findIndex(looksLikePersonName);
-  if (nameIndex >= 0) name = lines[nameIndex];\n  else if (profileUrl) name = nameFromLinkedInProfileUrl(profileUrl);
+  if (nameIndex >= 0) name = lines[nameIndex];
+  else if (profileUrl) name = nameFromLinkedInProfileUrl(profileUrl);
 
   const candidates = lines.filter((line, index) => index !== nameIndex && line.length <= 180);
   const headline = candidates.find(line => /\b(?:at|@)\s+[\p{L}\d]/iu.test(line) || /[|•·]/.test(line))
