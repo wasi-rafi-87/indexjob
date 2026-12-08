@@ -4,8 +4,8 @@ import { selectCvProfileSections, CvImportSelection } from './cv-import-groups';
 
 const all: CvImportSelection = {
   identity: true, education: true, skills: true, work: true, projects: true,
-  achievements: true, certifications: true, languages: true, summary: true,
-  awards: true, publications: true, volunteering: true, training: true,
+  achievements: true, languages: true, summary: true,
+  awards: true, publications: true, volunteering: true,
   interests: true, additional: true, sourceText: true
 };
 
@@ -34,9 +34,9 @@ test('each reviewed section maps to its own typed profile destination', () => {
   const source = {
     fullName: 'Example Candidate', educationBackground: ['BBA'], secondarySkills: ['Excel'],
     workHistory: [{ role: 'Analyst', employer: 'Example Co', dates: '2023-2024', description: 'Research' }],
-    notableProjects: ['Market study'], achievements: ['Improved a workflow'], certifications: ['Excel certificate'],
+    notableProjects: ['Market study'], achievements: ['Improved a workflow'],
     awards: ['Debate award'], publications: ['Research note'], volunteering: ['Volunteer mentor'],
-    training: ['Financial modelling'], interests: ['Strategy'], additionalInformation: ['References available'],
+    interests: ['Strategy'], additionalInformation: ['References available'],
     cvAdditionalSections: [{ heading: 'Leadership', content: 'Led a student team', entries: ['Led a student team'] }],
     cvRawText: 'Original text', cvAttachments: []
   };
