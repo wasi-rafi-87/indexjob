@@ -196,7 +196,6 @@ export default function ProfileVaultView({
     { label: 'Education history', complete: (profile.educationBackground || []).length > 0 },
     { label: 'Work history or internship record', complete: Boolean(profile.workHistory?.length || profile.workExperience?.trim()) },
     { label: 'Selected skills with a self-rated level', complete: Boolean(profile.skillRecords?.length || profile.primarySkills?.length || profile.secondarySkills?.length) },
-    { label: 'Measurable achievements', complete: Boolean(profile.achievements?.length) },
     { label: 'Projects / portfolio evidence', complete: Boolean(profile.notableProjects?.length || profile.portfolioUrl) },
     { label: 'Languages and proficiency', complete: Boolean(profile.languageProficiency?.length || profile.languages?.length) },
     { label: 'Industry experience', complete: Boolean(profile.industryExperience?.length) },
