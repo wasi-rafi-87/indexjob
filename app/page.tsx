@@ -573,6 +573,28 @@ function WorkspaceClient() {
     });
   }, [shortlistJobs, assessments]);
 
+  const comparedJobs = useMemo(() => {
+    const decisionOrder: Record<string, number> = {
+      'Priority application': 0,
+      'Credible stretch': 1,
+      'Selective opportunity': 2,
+      'Validate before prioritizing': 3,
+      'Build capability evidence first': 4,
+      'Insufficient evidence': 5,
+      'High practical friction': 6
+    };
+    const confidenceOrder: Record<string, number> = { High: 0, Moderate: 1, Low: 2, Insufficient: 3 };
+    return [...filteredJobs].sort((a, b) => {
+      const aAssessment = assessments[a.id];
+      const bAssessment = assessments[b.id];
+      const verdictDifference = (decisionOrder[aAssessment?.decisionLabel || ''] ?? 7) - (decisionOrder[bAssessment?.decisionLabel || ''] ?? 7);
+      if (verdictDifference !== 0) return verdictDifference;
+      const confidenceDifference = (confidenceOrder[aAssessment?.evidenceConfidence || 'Insufficient'] ?? 3) - (confidenceOrder[bAssessment?.evidenceConfidence || 'Insufficient'] ?? 3);
+      if (confidenceDifference !== 0) return confidenceDifference;
+      return (bAssessment?.factorAssessment?.overallRating ?? -1) - (aAssessment?.factorAssessment?.overallRating ?? -1);
+    });
+  }, [filteredJobs, assessments]);
+
   const scheduledJobs = useMemo(
     () => jobs.filter((j) => Boolean(j.scheduledData) || j.status === 'scheduled'),
     [jobs]
@@ -1055,13 +1077,13 @@ function WorkspaceClient() {
                 )}
                 {jobView === 'compare' && (
                   <section id="job-view-compare" aria-labelledby="job-view-tab-compare" tabIndex={0} className="space-y-3 outline-none">
-                    <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-2"><div><h2 className="text-sm font-semibold text-[var(--foreground)]">Evidence comparison</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Fit is the weighted 1–10 assessment. Evidence coverage and confidence are separate measures. None of these is a hiring-probability estimate.</p></div><span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">{rankedJobs.length} ROLES · CLICK A TITLE TO OPEN ITS ANALYSIS</span></div>
-                    {rankedJobs.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] p-8 text-center text-sm text-[var(--muted-foreground)]">No roles match the current filters.</div> : (
+                    <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-2"><div><h2 className="text-sm font-semibold text-[var(--foreground)]">Evidence comparison</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Fit is the weighted 1–10 assessment. Evidence coverage and confidence are separate measures. None of these is a hiring-probability estimate.</p></div><span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">{comparedJobs.length} ROLES · CLICK A TITLE TO OPEN ITS ANALYSIS</span></div>
+                    {comparedJobs.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] p-8 text-center text-sm text-[var(--muted-foreground)]">No roles match the current filters.</div> : (
                       <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
                         <table className="w-full min-w-[1120px] border-collapse text-left">
                           <thead className="bg-[var(--background)]"><tr className="border-b border-[var(--border)]"><th className="px-4 py-3 label-mono text-[var(--muted-foreground)]">Role</th><th className="px-3 py-3 label-mono text-[var(--muted-foreground)]">Fit /10</th><th className="px-3 py-3 label-mono text-[var(--muted-foreground)]">Evidence</th><th className="px-3 py-3 label-mono text-[var(--muted-foreground)]">Eligibility</th><th className="px-3 py-3 label-mono text-[var(--muted-foreground)]">Stage</th><th className="px-3 py-3 label-mono text-[var(--muted-foreground)]">Compensation</th><th className="px-4 py-3 label-mono text-[var(--muted-foreground)]">Next move</th></tr></thead>
                           <tbody>
-                            {rankedJobs.map(job => {
+                            {comparedJobs.map(job => {
                               const assessment = assessments[job.id];
                               if (!assessment) return null;
                               const fit = assessment.factorAssessment?.overallRating ?? null;
