@@ -203,12 +203,14 @@ if (!/role="group"[\s\S]*?aria-label="Job workspace views"/.test(workspacePage)
   || !/'High practical friction': 6/.test(workspacePage)
   || !/label: 'Needs validation'[\s\S]*?Validate before prioritizing[\s\S]*?Insufficient evidence/.test(workspacePage)
   || !/filteredJobs\.filter\(job => job\.stage === 'shortlist'\)/.test(workspacePage)
+  || !/const comparedJobs = useMemo\([\s\S]*?\[\.\.\.filteredJobs\]/.test(workspacePage)
+  || !/CLICK A TITLE TO OPEN ITS ANALYSIS/.test(workspacePage)
   || !/function getJobNextMove/.test(workspacePage)
   || !/Application follow-up/.test(workspacePage)
   || !/Interview preparation/.test(workspacePage)
   || !/Offer review/.test(workspacePage)
   || !/FIT ≠ HIRING PROBABILITY/.test(workspacePage)) {
-  fail('Job views must retain accessible switching, blocker-aware ranking, shortlist-only focus, stage-aware next moves and clear score interpretation.');
+  fail('Job views must retain accessible switching, blocker-aware ranking, shortlist-only focus, all-stage comparison, stage-aware next moves and clear score interpretation.');
 }
 if (!/--background:#000000/.test(globalStyles)
   || !/if \(darkMode\)\s*\{[\s\S]*?return;/.test(ambientField)
