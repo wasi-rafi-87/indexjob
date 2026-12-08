@@ -52,6 +52,9 @@ function JobCard({
   };
 
   const deadlineMeta = getDeadlineMeta(job.scheduledData?.appointedDate || job.deadline);
+  const eligibility = assessment.factorAssessment?.eligibility;
+  const gateDecision = eligibility?.assessmentDecision || (eligibility?.blockers?.length ? 'No' : 'Yes');
+  const gateReason = eligibility?.decisionReasons?.[0] || eligibility?.blockers?.[0] || eligibility?.caveats?.[0] || eligibility?.uncertainties?.[0] || 'No known hard work or eligibility conflict recorded.';
   const detailsList = [
     { label: 'Salary', value: `${job.salaryRange || 'N/A'}${job.salaryPayPeriod && job.salaryPayPeriod !== 'Not stated' ? ` / ${job.salaryPayPeriod.toLowerCase()}` : ''}` },
     { label: 'Location', value: job.location || 'Not stated' },
@@ -150,14 +153,14 @@ function JobCard({
 
       {/* Binary work-fit prerequisite is visible before any capability score. */}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2">
-        <span className={`rounded-md px-2 py-1 font-mono text-[9px] font-bold ${assessment.factorAssessment?.eligibility.assessmentDecision==='No'?'bg-rose-100 text-rose-900':'bg-emerald-100 text-emerald-900'}`}>WORK FIT · {assessment.factorAssessment?.eligibility.assessmentDecision?.toUpperCase() || 'NOT CHECKED'}</span>
-        <span className="min-w-0 flex-1 text-[9px] leading-4 text-slate-600">{assessment.factorAssessment?.eligibility.decisionReasons[0] || assessment.factorAssessment?.eligibility.caveats[0] || 'No known hard work or eligibility conflict recorded.'}</span>
+        <span className={`rounded-md px-2 py-1 font-mono text-[9px] font-bold ${gateDecision==='No'?'bg-rose-100 text-rose-900':'bg-emerald-100 text-emerald-900'}`}>WORK FIT · {gateDecision.toUpperCase()}</span>
+        <span className="min-w-0 flex-1 text-[9px] leading-4 text-slate-600">{gateReason}</span>
       </div>
       {/* Explainable 1–10 fit. Unknown factors remain unrated. */}
       <div className="mt-3 pt-2.5 border-t border-slate-100">
         <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0"><p className="text-[9px] font-mono uppercase tracking-wider text-[#8892a2]">Role alignment</p><p className="mt-0.5 truncate text-[11px] font-semibold text-[#0b0f17]">{assessment.factorAssessment?.overallLabel || 'Assessment unavailable'}</p></div>
-          <div className="shrink-0 text-right"><span className="font-mono text-xl font-bold tabular-nums text-[#0b0f17]">{assessment.factorAssessment?.overallRating ?? 'N/A'}<span className="text-[10px] font-medium text-[#8892a2]">{assessment.factorAssessment?.overallRating == null ? '' : '/10'}</span></span><p className="text-[9px] text-[#8892a2]">{assessment.factorAssessment?.ratedFactorCount ?? 0}/10 factors</p></div>
+          <div className="min-w-0"><p className="text-[9px] font-mono uppercase tracking-wider text-[#8892a2]">Role alignment</p><p className="mt-0.5 truncate text-[11px] font-semibold text-[#0b0f17]">{gateDecision==='No'?'Assessment paused by Work Fit gate':assessment.factorAssessment?.overallLabel || 'Assessment unavailable'}</p></div>
+          <div className="shrink-0 text-right"><span className="font-mono text-xl font-bold tabular-nums text-[#0b0f17]">{gateDecision==='No'?'PAUSED':assessment.factorAssessment?.overallRating ?? 'N/A'}<span className="text-[10px] font-medium text-[#8892a2]">{assessment.factorAssessment?.overallRating == null ? '' : '/10'}</span></span><p className="text-[9px] text-[#8892a2]">{assessment.factorAssessment?.ratedFactorCount ?? 0}/8 factors</p></div>
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px]"><span className="font-medium text-[#5b6475]">{assessment.decisionLabel}</span><span className={`rounded-full border px-2 py-0.5 ${assessment.evidenceConfidence==='High'?'border-emerald-200 bg-emerald-50 text-emerald-800':assessment.evidenceConfidence==='Moderate'?'border-blue-200 bg-blue-50 text-blue-800':assessment.evidenceConfidence==='Low'?'border-amber-200 bg-amber-50 text-amber-800':'border-slate-200 bg-slate-100 text-slate-600'}`}>{assessment.evidenceConfidence} confidence</span></div>
       </div>
