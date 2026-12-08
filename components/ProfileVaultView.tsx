@@ -273,7 +273,7 @@ export default function ProfileVaultView({
       jobs
         .map((j) => {
           const a = assessments[j.id];
-          return `  * ${j.company} — ${j.title} [${j.industry} | ${j.stage}]\n    Role Alignment: ${a?.factorAssessment?.overallRating == null ? 'Not rated' : `${a.factorAssessment.overallRating}/10`} | Factors rated: ${a?.factorAssessment?.ratedFactorCount ?? 0}/10 | Evidence: ${a?.factorAssessment?.confidence ?? 'Insufficient'}\n    Next step: ${a?.nextActions?.[0] || 'Complete profile evidence'} | Work progress: ${a?.workProgress.completedSteps ?? 0}/${a?.workProgress.totalSteps ?? 0}\n    Apply / posting: ${j.applyUrl || j.sourceUrl || 'Not saved'} | Company: ${j.companyUrl || 'Not saved'}`;
+          return `  * ${j.company} — ${j.title} [${j.industry} | ${j.stage}]\n    Role Alignment: ${a?.factorAssessment?.overallRating == null ? 'Not rated' : `${a.factorAssessment.overallRating}/10`} | Factors rated: ${a?.factorAssessment?.ratedFactorCount ?? 0}/8 | Evidence: ${a?.factorAssessment?.confidence ?? 'Insufficient'}\n    Next step: ${a?.nextActions?.[0] || 'Complete profile evidence'} | Work progress: ${a?.workProgress.completedSteps ?? 0}/${a?.workProgress.totalSteps ?? 0}\n    Apply / posting: ${j.applyUrl || j.sourceUrl || 'Not saved'} | Company: ${j.companyUrl || 'Not saved'}`;
         })
         .join('\n\n'),
       `SCHOLARSHIPS & FUNDING (${opportunities.length}):`,
