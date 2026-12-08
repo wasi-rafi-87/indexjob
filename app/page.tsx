@@ -534,8 +534,8 @@ function WorkspaceClient() {
       'Selective opportunity': 2,
       'Validate before prioritizing': 3,
       'Build capability evidence first': 4,
-      'High practical friction': 5,
-      'Insufficient evidence': 6
+      'Insufficient evidence': 5,
+      'High practical friction': 6
     };
     const confidenceOrder: Record<string, number> = { High: 0, Moderate: 1, Low: 2, Insufficient: 3 };
     return [...filteredJobs].sort((a, b) => {
@@ -975,7 +975,10 @@ function WorkspaceClient() {
                         { label: 'Roles in this lens', value: filteredJobs.length, note: 'After current filters' },
                         { label: 'Fit scored', value: filteredJobs.filter(job => assessments[job.id]?.factorAssessment?.overallRating != null).length, note: 'A 1–10 role-fit score' },
                         { label: 'Priority applications', value: filteredJobs.filter(job => assessments[job.id]?.decisionLabel === 'Priority application').length, note: 'Highest current decision tier' },
-                        { label: 'Validate before action', value: filteredJobs.filter(job => assessments[job.id]?.decisionLabel === 'Validate before prioritizing').length, note: 'Resolve uncertainty first' }
+                        { label: 'Needs validation', value: filteredJobs.filter(job => {
+                          const label = assessments[job.id]?.decisionLabel;
+                          return label === 'Validate before prioritizing' || label === 'Insufficient evidence';
+                        }).length, note: 'Unclear eligibility or evidence' }
                       ].map(metric => (
                         <div key={metric.label} className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-3">
                           <p className="label-mono text-[var(--muted-foreground)]">{metric.label}</p><p className="mt-1 text-2xl font-bold font-mono tabular-nums text-[var(--foreground)]">{metric.value}</p><p className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">{metric.note}</p>
