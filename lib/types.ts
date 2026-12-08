@@ -379,6 +379,9 @@ export interface Opportunity {
   id: string;
   title: string;
   provider: string;
+  employmentType?: string;
+  experienceRequirement?: string;
+  salaryRange?: string;
   kind: OpportunityKind;
   country: string;
   deliveryMode: 'Online' | 'On-site' | 'Hybrid' | 'Not stated';
