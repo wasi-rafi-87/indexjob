@@ -39,6 +39,7 @@ import LiveClock from '@/components/LiveClock';
 import FloatingDock, { ActiveTab } from '@/components/FloatingDock';
 import JobCard from '@/components/JobCard';
 const JobDetailModal = dynamic(() => import('@/components/JobDetailModal'), { ssr: false, loading: () => null });
+const preloadJobDetailModal = () => import('@/components/JobDetailModal');
 const ScheduleModal = dynamic(() => import('@/components/ScheduleModal'), { ssr: false, loading: () => null });
 const ScheduleView = dynamic(() => import('@/components/ScheduleView'), { ssr: false, loading: () => null });
 const AssessmentModal = dynamic(() => import('@/components/AssessmentModal'), { ssr: false, loading: () => null });
@@ -502,8 +503,16 @@ function WorkspaceClient() {
     result: JobAssessmentResult;
   }>());
 
-  const assessments = useMemo(() => {
-    const map: Record<string, JobAssessmentResult> = {};
+  const [assessments, setAssessments] = useState<Record<string, JobAssessmentResult>>({});
+
+  // Run expensive role assessments off the UI thread. A worker keeps uploads,
+  // navigation, scrolling and opening job details responsive while preserving
+  // the exact same assessment engine and cache invalidation rules.
+  useEffect(() => {
+    let cancelled = false;
+    const next: Record<string, JobAssessmentResult> = {};
+    const pending: Array<{ job: Job; matchingConnectionsCount: number; jobClarificationKey: string }> = [];
+
     jobs.forEach((job) => {
       const matchingConnectionsCount = (connectionsByJobId[job.id] || []).length;
       const jobClarificationKey = jobClarificationKeys[job.id] || '';
@@ -512,19 +521,78 @@ function WorkspaceClient() {
         cached.profileKey === assessmentProfileKey &&
         cached.jobClarificationKey === jobClarificationKey &&
         cached.matchingConnectionsCount === matchingConnectionsCount) {
-        map[job.id] = cached.result;
-        return;
+        next[job.id] = cached.result;
+      } else {
+        pending.push({ job, matchingConnectionsCount, jobClarificationKey });
       }
-      const result = assessJob(job, profile, matchingConnectionsCount);
-      jobAssessmentCacheRef.current.set(job, {
-        profileKey: assessmentProfileKey,
-        jobClarificationKey,
-        matchingConnectionsCount,
-        result
-      });
-      map[job.id] = result;
     });
-    return map;
+
+    setAssessments(next);
+    if (!pending.length) return () => { cancelled = true; };
+
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker(new URL('./job-assessment.worker.ts', import.meta.url));
+      worker.onmessage = (event: MessageEvent<{ id: string; result: JobAssessmentResult }>) => {
+        if (cancelled) return;
+        const item = pending.find(entry => entry.job.id === event.data.id);
+        if (item) {
+          jobAssessmentCacheRef.current.set(item.job, {
+            profileKey: assessmentProfileKey,
+            jobClarificationKey: item.jobClarificationKey,
+            matchingConnectionsCount: item.matchingConnectionsCount,
+            result: event.data.result
+          });
+        }
+        setAssessments(current => ({ ...current, [event.data.id]: event.data.result }));
+      };
+      worker.onerror = () => {
+        worker?.terminate();
+        worker = null;
+        // Defensive fallback for browsers that cannot initialize module workers.
+        // Yield between records so the workspace remains interactive.
+        let index = 0;
+        const runNext = () => {
+          if (cancelled || index >= pending.length) return;
+          const item = pending[index++];
+          const result = assessJob(item.job, profile, item.matchingConnectionsCount);
+          jobAssessmentCacheRef.current.set(item.job, {
+            profileKey: assessmentProfileKey,
+            jobClarificationKey: item.jobClarificationKey,
+            matchingConnectionsCount: item.matchingConnectionsCount,
+            result
+          });
+          setAssessments(current => ({ ...current, [item.job.id]: result }));
+          window.setTimeout(runNext, 0);
+        };
+        window.setTimeout(runNext, 0);
+      };
+      worker.postMessage({
+        items: pending.map(({ job, matchingConnectionsCount }) => ({ job, matchingConnectionsCount })),
+        profile
+      });
+    } catch {
+      let index = 0;
+      const runNext = () => {
+        if (cancelled || index >= pending.length) return;
+        const item = pending[index++];
+        const result = assessJob(item.job, profile, item.matchingConnectionsCount);
+        jobAssessmentCacheRef.current.set(item.job, {
+          profileKey: assessmentProfileKey,
+          jobClarificationKey: item.jobClarificationKey,
+          matchingConnectionsCount: item.matchingConnectionsCount,
+          result
+        });
+        setAssessments(current => ({ ...current, [item.job.id]: result }));
+        window.setTimeout(runNext, 0);
+      };
+      window.setTimeout(runNext, 0);
+    }
+
+    return () => {
+      cancelled = true;
+      worker?.terminate();
+    };
   }, [jobs, connectionsByJobId, profile, assessmentProfileKey, jobClarificationKeys]);
 
   const filteredJobs = useMemo(() => {
@@ -980,7 +1048,7 @@ function WorkspaceClient() {
         )}
       </AnimatePresence>
 
-      <main className="relative z-10 mx-auto max-w-[1400px] px-5 pb-32 pt-20 sm:px-8">
+      <main onMouseEnter={preloadJobDetailModal} className="relative z-10 mx-auto max-w-[1400px] px-5 pb-32 pt-20 sm:px-8">
         <AnimatePresence mode="wait">
           {activeTab === 'canvas' && (
             <motion.div
