@@ -535,18 +535,24 @@ function WorkspaceClient() {
     let worker: Worker | null = null;
     try {
       worker = new Worker(new URL('./job-assessment.worker.ts', import.meta.url));
-      worker.onmessage = (event: MessageEvent<{ id: string; result: JobAssessmentResult }>) => {
+      worker.onmessage = (event: MessageEvent<{ results: Array<{ id: string; result: JobAssessmentResult }> }>) => {
         if (cancelled) return;
-        const item = pending.find(entry => entry.job.id === event.data.id);
-        if (item) {
-          jobAssessmentCacheRef.current.set(item.job, {
-            profileKey: assessmentProfileKey,
-            jobClarificationKey: item.jobClarificationKey,
-            matchingConnectionsCount: item.matchingConnectionsCount,
-            result: event.data.result
-          });
+        const pendingById = new Map(pending.map(item => [item.job.id, item]));
+        const completed: Record<string, JobAssessmentResult> = {};
+        for (const assessment of event.data.results) {
+          const item = pendingById.get(assessment.id);
+          if (item) {
+            jobAssessmentCacheRef.current.set(item.job, {
+              profileKey: assessmentProfileKey,
+              jobClarificationKey: item.jobClarificationKey,
+              matchingConnectionsCount: item.matchingConnectionsCount,
+              result: assessment.result
+            });
+          }
+          completed[assessment.id] = assessment.result;
         }
-        setAssessments(current => ({ ...current, [event.data.id]: event.data.result }));
+        // Merge the whole run at once instead of forcing one render per job.
+        setAssessments(current => ({ ...current, ...completed }));
       };
       worker.onerror = () => {
         worker?.terminate();
