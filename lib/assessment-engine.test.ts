@@ -44,6 +44,17 @@ test('the three selected-skill levels have distinct, conservative evidence value
   assert.match(efficient.evidenceDetails?.[0].basis || '', /self-reported/i);
 });
 
+test('a lower explicit skill level limits even stronger generic CV wording', () => {
+  const profile: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE,
+    workExperience: 'Led market research and prepared detailed competitor analysis for three client projects.',
+    skillRecords: [{ id: 'market-research', name: 'Market Research', category: 'Research', proficiency: 'Learning' }]
+  };
+  const result = calculateSkillFit({ ...role, requiredSkills: ['Market Research'], preferredSkills: [], tags: [] }, profile);
+  assert.ok(result.score <= 32);
+  assert.match(result.evidenceDetails?.[0].basis || '', /limits this signal score/i);
+});
+
 test('missing required capabilities stay in the skills denominator rather than disappearing', () => {
   const posting = { ...role, requiredSkills: ['Excel', 'Rust programming', 'Embedded Linux drivers'], preferredSkills: [], tags: [], requirements: ['Excel', 'Rust programming', 'Embedded Linux drivers'] };
   const profile: UserProfileAssessment = {
