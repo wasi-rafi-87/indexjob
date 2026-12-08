@@ -199,9 +199,11 @@ for (const mode of ["id: 'focus'", "id: 'compare'", "id: 'pipeline'"]) {
 if (!/role="group"[\s\S]*?aria-label="Job workspace views"/.test(workspacePage)
   || !/setJobView\(e\.key === '1'/.test(workspacePage)
   || !/STORAGE_KEYS\.jobView/.test(workspacePage)
-  || !/decisionOrder/.test(workspacePage)
+  || !/'Insufficient evidence': 5/.test(workspacePage)
+  || !/'High practical friction': 6/.test(workspacePage)
+  || !/label: 'Needs validation'[\s\S]*?Validate before prioritizing[\s\S]*?Insufficient evidence/.test(workspacePage)
   || !/FIT ≠ HIRING PROBABILITY/.test(workspacePage)) {
-  fail('Job views must retain accessible switching, persisted preference, explainable queue order and clear score interpretation.');
+  fail('Job views must retain accessible switching, persisted preference, blocker-aware sorting, complete validation counts and clear score interpretation.');
 }
 if (!/--background:#000000/.test(globalStyles)
   || !/if \(darkMode\)\s*\{[\s\S]*?return;/.test(ambientField)
