@@ -22,6 +22,9 @@ const uploadLimits = read('lib/upload-limits.ts');
 const opportunityRoute = read('app/api/parse-opportunity/route.ts');
 const opportunityView = read('components/OpportunitiesView.tsx');
 const workspacePage = read('app/page.tsx');
+const profileSkillsStudio = read('components/ProfileSkillsStudio.tsx');
+const assessmentEngine = read('lib/assessment-engine.ts');
+const skillTypes = read('lib/types.ts');
 const globalStyles = read('app/globals.css');
 const ambientField = read('components/GlacialAmbientField.tsx');
 const jobCard = read('components/JobCard.tsx');
@@ -190,6 +193,22 @@ if (!/assessmentProfileKey/.test(workspacePage)
   || !/jobClarificationKeys/.test(workspacePage)
   || !/jobClarificationKey/.test(workspacePage)) {
   fail('Job-specific clarification changes must not invalidate every unrelated job assessment.');
+}
+
+// The skill editor offers only the three user-selected capability levels.
+for (const level of ["Efficient", "Learning", "Basic"]) {
+  if (!profileSkillsStudio.includes(level)) fail(`Selected skills must expose the ${level} proficiency toggle.`);
+  if (!skillTypes.includes(level)) fail(`ProfileSkillRecord must support ${level}.`);
+}
+for (const removedControl of ["Evidence basis", "Profile priority", "Years used", "Last used", "Prefer using this skill"]) {
+  if (profileSkillsStudio.includes(removedControl)) fail(`The selected-skill editor must not expose ${removedControl}.`);
+}
+if (!assessmentEngine.includes('const totalWeight = results.reduce')
+  || !assessmentEngine.includes('const specialistGap = specialistSoftwareEvidence(job, profile)')
+  || !assessmentEngine.includes('const directlyMatchedRequiredSkills = requiredSkillRows.filter')
+  || !assessmentEngine.includes('No role-matched software-development skill')
+  || !assessmentEngine.includes('Missing factors stay N/R. We do not pull an incomplete assessment toward a neutral 5/10.')) {
+  fail('Job scoring must count unsupported required capabilities and apply specialist software-development safeguards without a neutral-score prior.');
 }
 
 // The job landing page must separate attention, evidence comparison and execution.
