@@ -394,8 +394,74 @@ function WorkspaceClient() {
     return map;
   }, [jobs, connections]);
 
+  // Compute the shared candidate-evidence fingerprint once per profile update.
+  // Job-specific clarifications are keyed separately so answering one job does not
+  // force every other saved role through the full assessment engine again.
+  const assessmentProfileKey = useMemo(() => JSON.stringify({
+    achievements: profile.achievements,
+    additionalInformation: profile.additionalInformation,
+    assessmentWeights: profile.assessmentWeights,
+    awards: profile.awards,
+    certifications: profile.certifications,
+    currentSeniority: profile.currentSeniority,
+    customFields: profile.customFields,
+    cvAdditionalSections: profile.cvAdditionalSections,
+    cvSummary: profile.cvSummary,
+    educationBackground: profile.educationBackground,
+    excludedIndustries: profile.excludedIndustries,
+    excludedRoleKeywords: profile.excludedRoleKeywords,
+    experienceEvidence: profile.experienceEvidence,
+    industryExperience: profile.industryExperience,
+    languageProficiency: profile.languageProficiency,
+    languages: profile.languages,
+    managementPreference: profile.managementPreference,
+    minSalaryExpectation: profile.minSalaryExpectation,
+    nationality: profile.nationality,
+    notableProjects: profile.notableProjects,
+    personalWorkPriorities: profile.personalWorkPriorities,
+    preferredCompanyStages: profile.preferredCompanyStages,
+    preferredEmploymentTypes: profile.preferredEmploymentTypes,
+    preferredIndustries: profile.preferredIndustries,
+    preferredLocations: profile.preferredLocations,
+    preferredRoleFamilies: profile.preferredRoleFamilies,
+    preferredTeamEnvironments: profile.preferredTeamEnvironments,
+    preferredWorkStyles: profile.preferredWorkStyles,
+    preferredWorkType: profile.preferredWorkType,
+    pressurePreference: profile.pressurePreference,
+    primarySkills: profile.primarySkills,
+    profileLocation: profile.profileLocation,
+    publications: profile.publications,
+    relocationPreference: profile.relocationPreference,
+    salaryCurrency: profile.salaryCurrency,
+    salaryPayPeriod: profile.salaryPayPeriod,
+    secondarySkills: profile.secondarySkills,
+    shiftPreference: profile.shiftPreference,
+    skillRecords: profile.skillRecords,
+    targetRole: profile.targetRole,
+    tools: profile.tools,
+    training: profile.training,
+    travelPreference: profile.travelPreference,
+    volunteering: profile.volunteering,
+    workAuthorizationCountries: profile.workAuthorizationCountries,
+    workAuthorizationDetails: profile.workAuthorizationDetails,
+    workExperience: profile.workExperience,
+    workHistory: profile.workHistory,
+    yearsOfExperience: profile.yearsOfExperience
+  }), [profile]);
+
+  const jobClarificationKeys = useMemo(() => {
+    const grouped: Record<string, string[]> = {};
+    (profile.jobClarifications || []).forEach(item => {
+      (grouped[item.jobId] ||= []).push([item.key, item.category, item.label, item.answer].join(':'));
+    });
+    const keys: Record<string, string> = {};
+    Object.entries(grouped).forEach(([jobId, values]) => { keys[jobId] = values.join('|'); });
+    return keys;
+  }, [profile.jobClarifications]);
+
   const jobAssessmentCacheRef = useRef(new WeakMap<Job, {
-    profile: UserProfileAssessment;
+    profileKey: string;
+    jobClarificationKey: string;
     matchingConnectionsCount: number;
     result: JobAssessmentResult;
   }>());
@@ -404,17 +470,26 @@ function WorkspaceClient() {
     const map: Record<string, JobAssessmentResult> = {};
     jobs.forEach((job) => {
       const matchingConnectionsCount = (connectionsByJobId[job.id] || []).length;
+      const jobClarificationKey = jobClarificationKeys[job.id] || '';
       const cached = jobAssessmentCacheRef.current.get(job);
-      if (cached && cached.profile === profile && cached.matchingConnectionsCount === matchingConnectionsCount) {
+      if (cached &&
+        cached.profileKey === assessmentProfileKey &&
+        cached.jobClarificationKey === jobClarificationKey &&
+        cached.matchingConnectionsCount === matchingConnectionsCount) {
         map[job.id] = cached.result;
         return;
       }
       const result = assessJob(job, profile, matchingConnectionsCount);
-      jobAssessmentCacheRef.current.set(job, { profile, matchingConnectionsCount, result });
+      jobAssessmentCacheRef.current.set(job, {
+        profileKey: assessmentProfileKey,
+        jobClarificationKey,
+        matchingConnectionsCount,
+        result
+      });
       map[job.id] = result;
     });
     return map;
-  }, [jobs, connectionsByJobId, profile]);
+  }, [jobs, connectionsByJobId, profile, assessmentProfileKey, jobClarificationKeys]);
 
   const filteredJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
