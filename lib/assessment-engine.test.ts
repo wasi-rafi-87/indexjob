@@ -751,7 +751,7 @@ test('achievement evidence is scored only when it is relevant to the individual 
 
   const unrelated = assessJob(financialRole, profile).factorAssessment?.factors.find(factor => factor.id === 'achievements');
   assert.equal(unrelated?.rating, null, 'A measurable but unrelated achievement must not earn an achievement rating.');
-  assert.ok(unrelated?.gaps.some(gap => /not clearly connected to this posting/i.test(gap)));
+  assert.ok(unrelated?.gaps.some(gap => /none is clearly connected to this posting/i.test(gap)));
 
   const relevantProfile = {
     ...profile,
