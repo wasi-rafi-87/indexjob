@@ -348,6 +348,13 @@ export type JobDecisionLabel =
   | 'Credible stretch'
   | 'Selective opportunity';
 
+export interface JobApplicationPathway {
+  mode: 'Resolve blocker' | 'Validate evidence' | 'Bridge a stretch' | 'Prepare application';
+  summary: string;
+  steps: string[];
+  applicationReadiness: 'Blocked' | 'Validate first' | 'Build proof' | 'Ready to prepare';
+}
+
 export interface JobAssessmentResult {
   jobId: string;
   notScored?: boolean;
@@ -362,6 +369,8 @@ export interface JobAssessmentResult {
   decisionSummary: string;
   decisionRationale: string[];
   nextActions: string[];
+  /** A role-specific action route, separate from capability fit and hiring probability. */
+  applicationPathway?: JobApplicationPathway;
   /** Explainable 1–10 assessment; optional for compatibility with older backups. */
   factorAssessment?: JobFitFactorAssessment;
 }
