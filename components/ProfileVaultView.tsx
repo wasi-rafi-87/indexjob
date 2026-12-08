@@ -56,7 +56,7 @@ export default function ProfileVaultView({
   const [cvStatus, setCvStatus] = useState<string | null>(null);
   const [cvDrag, setCvDrag] = useState(false);
   const [cvPreview, setCvPreview] = useState<{ profile: Partial<UserProfileAssessment>; audit: CvParseAudit } | null>(null);
-  const [selectedCvSections, setSelectedCvSections] = useState({ identity: true, education: true, skills: true, work: true, projects: true, achievements: true, certifications: true, languages: true, summary: true, awards: true, publications: true, volunteering: true, training: true, interests: true, additional: true, sourceText: true });
+  const [selectedCvSections, setSelectedCvSections] = useState({ identity: true, education: true, skills: true, work: true, projects: true, achievements: true, languages: true, summary: true, awards: true, publications: true, volunteering: true, interests: true, additional: true, sourceText: true });
   const cvInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -171,7 +171,7 @@ export default function ProfileVaultView({
       setCvStatus(successful.length
         ? `${successful.length} of ${supported.length} CV file(s) extracted. Review the draft below before importing.`
         : 'The original file was saved, but readable text could not be extracted. Check the message above; scanned or image CVs need the OCR key in Vercel.');
-      setSelectedCvSections({ identity: true, education: true, skills: true, work: true, projects: true, achievements: true, certifications: true, languages: true, summary: true, awards: true, publications: true, volunteering: true, training: true, interests: true, additional: true, sourceText: true });
+      setSelectedCvSections({ identity: true, education: true, skills: true, work: true, projects: true, achievements: true, languages: true, summary: true, awards: true, publications: true, volunteering: true, interests: true, additional: true, sourceText: true });
     } catch (error) {
       setImportError(error instanceof Error ? error.message : 'CV import failed.');
     } finally {
@@ -198,7 +198,6 @@ export default function ProfileVaultView({
     { label: 'Selected skills with a self-rated level', complete: Boolean(profile.skillRecords?.length || profile.primarySkills?.length || profile.secondarySkills?.length) },
     { label: 'Measurable achievements', complete: Boolean(profile.achievements?.length) },
     { label: 'Projects / portfolio evidence', complete: Boolean(profile.notableProjects?.length || profile.portfolioUrl) },
-    { label: 'Certifications / training', complete: Boolean(profile.certifications?.length || profile.training?.length) },
     { label: 'Languages and proficiency', complete: Boolean(profile.languageProficiency?.length || profile.languages?.length) },
     { label: 'Industry experience', complete: Boolean(profile.industryExperience?.length) },
     { label: 'Preferred work arrangement', complete: Boolean(profile.preferredWorkStyles?.length || profile.preferredWorkType !== 'Not specified') },
@@ -378,8 +377,8 @@ export default function ProfileVaultView({
           ['Identity & contact',[cvPreview.profile.fullName,cvPreview.profile.contactEmail,cvPreview.profile.contactPhone,cvPreview.profile.profileLocation,cvPreview.profile.linkedinUrl,cvPreview.profile.portfolioUrl].filter(Boolean)],
           ['Education',cvPreview.profile.educationBackground||[]],['Skills',cvPreview.profile.secondarySkills||[]],['Tools',cvPreview.profile.tools||[]],
           ['Employment',(cvPreview.profile.workHistory||[]).map(item=>`${item.role}${item.employer?` · ${item.employer}`:''}${item.dateRange?` · ${item.dateRange}`:''}${item.description?` · ${item.description}`:''}`)],
-          ['Projects',cvPreview.profile.notableProjects||[]],['Achievements',cvPreview.profile.achievements||[]],['Certifications',cvPreview.profile.certifications||[]],
-          ['Languages & proficiency',(cvPreview.profile.languageProficiency||[]).map(item=>`${item.language} · ${item.level}${item.cefrLevel&&item.cefrLevel!=='Not assessed'?` · CEFR ${item.cefrLevel}`:''} · ${item.evidence}`)],['Awards',cvPreview.profile.awards||[]],['Publications',cvPreview.profile.publications||[]],['Volunteering',cvPreview.profile.volunteering||[]],['Training',cvPreview.profile.training||[]],['Interests',cvPreview.profile.interests||[]],['Additional information',cvPreview.profile.additionalInformation||[]],['Unclassified CV sections',(cvPreview.profile.cvAdditionalSections||[]).map(item=>`${item.heading}: ${item.entries.join(' · ')||item.content}`)]
+          ['Projects',cvPreview.profile.notableProjects||[]],['Achievements',cvPreview.profile.achievements||[]],
+          ['Languages & proficiency',(cvPreview.profile.languageProficiency||[]).map(item=>`${item.language} · ${item.level}${item.cefrLevel&&item.cefrLevel!=='Not assessed'?` · CEFR ${item.cefrLevel}`:''} · ${item.evidence}`)],['Awards',cvPreview.profile.awards||[]],['Publications',cvPreview.profile.publications||[]],['Volunteering',cvPreview.profile.volunteering||[]],['Interests',cvPreview.profile.interests||[]],['Additional information',cvPreview.profile.additionalInformation||[]],['Unclassified CV sections',(cvPreview.profile.cvAdditionalSections||[]).map(item=>`${item.heading}: ${item.entries.join(' · ')||item.content}`)]
         ].map(([label,values])=><div key={String(label)} className="grid gap-1 border-b border-slate-100 pb-2 sm:grid-cols-[130px_1fr]"><strong className="text-[10px] text-slate-700">{String(label)}</strong><div className="flex flex-wrap gap-1">{(values as string[]).length?(values as string[]).map((value,index)=><span key={`${label}-${index}`} className="rounded-md bg-slate-100 px-2 py-1 text-[9px] text-slate-700">{value}</span>):<span className="text-[9px] text-slate-400">Not detected</span>}</div></div>)}</div>
         {(cvPreview.profile.cvAttachments || []).length > 0 && <div className="rounded-lg border border-blue-100 bg-white/80 p-3 space-y-1"><p className="text-[10px] font-semibold text-blue-900">Original files preserved in browser storage</p>{cvPreview.profile.cvAttachments!.map(item=><p key={item.id} className="text-[9px] text-slate-600">{item.name} · {item.parseStatus}</p>)}</div>}
         <details className="rounded-lg border border-blue-100 bg-white/80 p-3"><summary className="cursor-pointer text-[10px] font-semibold text-blue-900">Inspect original extracted text ({(cvPreview.profile.cvRawText||'').length.toLocaleString()} characters)</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[9px] leading-4 text-slate-600">{cvPreview.profile.cvRawText||'No raw text preserved.'}</pre></details>
