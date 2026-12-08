@@ -65,6 +65,22 @@ const JOB_VIEW_MODES: Array<{ id: JobViewMode; label: string; hint: string }> = 
   { id: 'pipeline', label: 'Pipeline', hint: 'Move work forward' }
 ];
 
+function getJobNextMove(job: Job, assessment: JobAssessmentResult) {
+  switch (job.stage) {
+    case 'applied':
+      return { label: 'Application follow-up', text: 'Submitted. Check the employer’s stated response window and follow up only after it has passed.' };
+    case 'interview':
+      return { label: 'Interview preparation', text: 'Prepare 2–3 evidence-backed examples for the role’s main responsibilities; confirm the time and format from the employer’s message.' };
+    case 'offer':
+      return { label: 'Offer review', text: 'Review the written terms, total compensation and response deadline against your saved priorities before deciding.' };
+    default:
+      return {
+        label: assessment.applicationPathway?.applicationReadiness || 'Review role detail',
+        text: assessment.applicationPathway?.steps?.[0] || assessment.nextActions?.[0] || assessment.decisionSummary
+      };
+  }
+}
+
 const STORAGE_KEYS = {
   jobs: 'career-workbench.v3.jobs',
   connections: 'career-workbench.v3.connections',
@@ -527,6 +543,14 @@ function WorkspaceClient() {
     });
   }, [jobs, searchQuery, industryFilter, workStyleFilter]);
 
+  const shortlistJobs = useMemo(() => filteredJobs.filter(job => job.stage === 'shortlist'), [filteredJobs]);
+  const activeStageCounts = useMemo(() => filteredJobs.reduce((counts, job) => {
+    if (job.stage === 'applied') counts.applied += 1;
+    else if (job.stage === 'interview') counts.interview += 1;
+    else if (job.stage === 'offer') counts.offer += 1;
+    return counts;
+  }, { applied: 0, interview: 0, offer: 0 }), [filteredJobs]);
+
   const rankedJobs = useMemo(() => {
     const decisionOrder: Record<string, number> = {
       'Priority application': 0,
@@ -538,7 +562,7 @@ function WorkspaceClient() {
       'High practical friction': 6
     };
     const confidenceOrder: Record<string, number> = { High: 0, Moderate: 1, Low: 2, Insufficient: 3 };
-    return [...filteredJobs].sort((a, b) => {
+    return [...shortlistJobs].sort((a, b) => {
       const aAssessment = assessments[a.id];
       const bAssessment = assessments[b.id];
       const verdictDifference = (decisionOrder[aAssessment?.decisionLabel || ''] ?? 7) - (decisionOrder[bAssessment?.decisionLabel || ''] ?? 7);
@@ -547,7 +571,7 @@ function WorkspaceClient() {
       if (confidenceDifference !== 0) return confidenceDifference;
       return (bAssessment?.factorAssessment?.overallRating ?? -1) - (aAssessment?.factorAssessment?.overallRating ?? -1);
     });
-  }, [filteredJobs, assessments]);
+  }, [shortlistJobs, assessments]);
 
   const scheduledJobs = useMemo(
     () => jobs.filter((j) => Boolean(j.scheduledData) || j.status === 'scheduled'),
@@ -972,10 +996,10 @@ function WorkspaceClient() {
                   <section id="job-view-focus" aria-labelledby="job-view-tab-focus" tabIndex={0} className="space-y-4 outline-none">
                     <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
                       {[
-                        { label: 'Roles in this lens', value: filteredJobs.length, note: 'After current filters' },
-                        { label: 'Fit scored', value: filteredJobs.filter(job => assessments[job.id]?.factorAssessment?.overallRating != null).length, note: 'A 1–10 role-fit score' },
-                        { label: 'Priority applications', value: filteredJobs.filter(job => assessments[job.id]?.decisionLabel === 'Priority application').length, note: 'Highest current decision tier' },
-                        { label: 'Needs validation', value: filteredJobs.filter(job => {
+                        { label: 'Shortlist roles', value: shortlistJobs.length, note: 'Not yet submitted' },
+                        { label: 'Fit scored', value: shortlistJobs.filter(job => assessments[job.id]?.factorAssessment?.overallRating != null).length, note: 'A 1–10 role-fit score' },
+                        { label: 'Priority applications', value: shortlistJobs.filter(job => assessments[job.id]?.decisionLabel === 'Priority application').length, note: 'Highest current decision tier' },
+                        { label: 'Needs validation', value: shortlistJobs.filter(job => {
                           const label = assessments[job.id]?.decisionLabel;
                           return label === 'Validate before prioritizing' || label === 'Insufficient evidence';
                         }).length, note: 'Unclear eligibility or evidence' }
@@ -989,11 +1013,17 @@ function WorkspaceClient() {
                       <div className="min-w-0"><p className="text-xs font-semibold text-[var(--foreground)]">Your decision order</p><p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{profile.personalWorkPriorities?.slice(0, 3).filter(Boolean).join('  →  ') || 'Role fit → evidence confidence → readiness'}.</p><p className="mt-1 text-[10px] text-[var(--muted-foreground)]">Queue order: decision tier, then evidence confidence, then fit score. This is an ordering rule, not a new composite score.</p></div>
                       <button type="button" onClick={() => setJobView('compare')} className="shrink-0 inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]">Compare all {filteredJobs.length} roles <ArrowRight size={14}/></button>
                     </div>
+                    {(activeStageCounts.applied + activeStageCounts.interview + activeStageCounts.offer) > 0 && (
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3">
+                        <div className="min-w-0"><p className="text-xs font-semibold text-[var(--foreground)]">Already in motion</p><p className="mt-1 text-[11px] text-[var(--muted-foreground)]">Applied <strong className="text-[var(--foreground)]">{activeStageCounts.applied}</strong><span className="mx-2">·</span>Interview <strong className="text-[var(--foreground)]">{activeStageCounts.interview}</strong><span className="mx-2">·</span>Offer <strong className="text-[var(--foreground)]">{activeStageCounts.offer}</strong></p><p className="mt-1 text-[10px] text-[var(--muted-foreground)]">These roles stay out of the application queue. Their next steps live in Pipeline.</p></div>
+                        <button type="button" onClick={() => setJobView('pipeline')} className="shrink-0 rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]">Review Pipeline <ArrowRight size={13} className="ml-1 inline"/></button>
+                      </div>
+                    )}
                     {rankedJobs.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center"><Target className="mx-auto h-7 w-7 text-[var(--muted-foreground)]"/><h2 className="mt-3 font-semibold text-[var(--foreground)]">No roles match this lens.</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Clear the filters or add a role to build your decision queue.</p><button type="button" onClick={() => {setSearchQuery('');setIndustryFilter('All');setWorkStyleFilter('All');setNewJobStage('shortlist');setIsNewJobOpen(true)}} className="mt-4 rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-[var(--primary-foreground)]">Add or fetch a role</button></div>
+                      <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center"><Target className="mx-auto h-7 w-7 text-[var(--muted-foreground)]"/><h2 className="mt-3 font-semibold text-[var(--foreground)]">{filteredJobs.length > 0 ? 'Nothing is waiting in Shortlist.' : 'No roles match this lens.'}</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">{filteredJobs.length > 0 ? 'Your matching roles are already Applied, at Interview or at Offer. Track their next move in Pipeline, or compare all records.' : 'Clear the filters or add a role to build your decision queue.'}</p><div className="mt-4 flex flex-wrap items-center justify-center gap-2">{filteredJobs.length > 0 && <button type="button" onClick={() => setJobView('pipeline')} className="rounded-lg border border-[var(--border)] px-4 py-2 text-xs font-semibold text-[var(--foreground)]">View Pipeline</button>}<button type="button" onClick={() => {setNewJobStage('shortlist');setIsNewJobOpen(true)}} className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-[var(--primary-foreground)]">Add or fetch a role</button></div></div>
                     ) : (
                       <>
-                        <div className="flex items-end justify-between gap-3"><div><h2 className="text-sm font-semibold text-[var(--foreground)]">Roles to consider first</h2><p className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">Top {Math.min(6, rankedJobs.length)} of {rankedJobs.length} filtered roles</p></div><span className="hidden sm:inline text-[10px] font-mono text-[var(--muted-foreground)]">FIT ≠ HIRING PROBABILITY</span></div>
+                        <div className="flex items-end justify-between gap-3"><div><h2 className="text-sm font-semibold text-[var(--foreground)]">Roles to consider first</h2><p className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">Top {Math.min(6, rankedJobs.length)} of {rankedJobs.length} shortlisted roles</p></div><span className="hidden sm:inline text-[10px] font-mono text-[var(--muted-foreground)]">FIT ≠ HIRING PROBABILITY</span></div>
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                           {rankedJobs.slice(0, 6).map((job, index) => {
                             const assessment = assessments[job.id];
@@ -1002,7 +1032,7 @@ function WorkspaceClient() {
                             const ratedFactors = (assessment.factorAssessment?.factors || []).filter(factor => factor.rating !== null);
                             const strongest = [...ratedFactors].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))[0];
                             const gap = assessment.factorAssessment?.priorityGaps?.[0];
-                            const nextMove = assessment.applicationPathway?.steps?.[0] || assessment.nextActions?.[0] || assessment.decisionSummary;
+                            const nextMove = getJobNextMove(job, assessment);
                             const applicationHref = normalizeExternalUrl(job.applyUrl) || (!job.applicationEmail ? normalizeExternalUrl(job.sourceUrl) : undefined);
                             const emailHref = job.applicationEmail ? 'mailto:' + job.applicationEmail + '?subject=' + encodeURIComponent('Application: ' + job.title + ' at ' + job.company) : undefined;
                             const stageLabel = STAGES.find(stage => stage.id === job.stage)?.label || job.stage;
@@ -1012,7 +1042,7 @@ function WorkspaceClient() {
                                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--muted)]" aria-label={fit === null ? 'Role fit not scored' : 'Role fit ' + fit + ' out of 10'}><div className="h-full rounded-full bg-blue-500 transition-all duration-300" style={{width: (fit === null ? 0 : fit * 10) + '%'}}/></div>
                                 <div className="mt-3 grid grid-cols-3 gap-2"><div className="rounded-lg bg-[var(--background)] px-2.5 py-2"><p className="label-mono text-[9px] text-[var(--muted-foreground)]">Confidence</p><p className="mt-1 text-[11px] font-semibold text-[var(--foreground)]">{assessment.evidenceConfidence}</p></div><div className="rounded-lg bg-[var(--background)] px-2.5 py-2"><p className="label-mono text-[9px] text-[var(--muted-foreground)]">Evidence</p><p className="mt-1 text-[11px] font-semibold font-mono tabular-nums text-[var(--foreground)]">{Math.round(assessment.evidenceCoverage || 0)}% · {assessment.factorAssessment?.ratedFactorCount ?? 0}/10</p></div><div className="rounded-lg bg-[var(--background)] px-2.5 py-2"><p className="label-mono text-[9px] text-[var(--muted-foreground)]">Eligibility</p><p className="mt-1 text-[10px] font-semibold leading-snug text-[var(--foreground)]">{assessment.factorAssessment?.eligibility.status || 'Needs review'}</p></div></div>
                                 <div className="mt-3 grid grid-cols-2 gap-3"><div className="min-w-0"><p className="label-mono text-[9px] text-[var(--muted-foreground)]">Best-supported factor</p><p className="mt-1 truncate text-[11px] font-semibold text-[var(--foreground)]">{strongest ? strongest.label + ' · ' + strongest.rating + '/10' : 'Not enough evidence yet'}</p></div><div className="min-w-0"><p className="label-mono text-[9px] text-[var(--muted-foreground)]">Priority gap</p><p className="mt-1 truncate text-[11px] font-semibold text-[var(--foreground)]" title={gap || 'No specific gap identified'}>{gap || 'No specific gap identified'}</p></div></div>
-                                <div className="mt-3 rounded-lg border border-[var(--border)] px-3 py-2.5"><p className="label-mono text-[9px] text-[var(--muted-foreground)]">Next move · {assessment.applicationPathway?.applicationReadiness || 'Review role detail'}</p><p className="mt-1 text-xs leading-relaxed text-[var(--foreground)]">{nextMove}</p></div>
+                                <div className="mt-3 rounded-lg border border-[var(--border)] px-3 py-2.5"><p className="label-mono text-[9px] text-[var(--muted-foreground)]">Next move · {nextMove.label}</p><p className="mt-1 text-xs leading-relaxed text-[var(--foreground)]">{nextMove.text}</p></div>
                                 <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" onClick={() => handleSelectJob(job)} className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 py-2 text-[11px] font-semibold text-[var(--primary-foreground)] hover:opacity-90">Open role plan <ArrowRight size={13}/></button><button type="button" onClick={() => setSelectedJobIdForSchedule(job.id)} className="rounded-lg border border-[var(--border)] px-3 py-2 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]">Schedule next move</button>{applicationHref ? <a href={applicationHref} target="_blank" rel="noopener noreferrer" onClick={event=>event.stopPropagation()} className="rounded-lg px-2 py-2 text-[11px] font-semibold text-blue-500 hover:underline">{normalizeExternalUrl(job.applyUrl) ? 'Apply ↗' : 'View source ↗'}</a> : emailHref ? <a href={emailHref} onClick={event=>event.stopPropagation()} className="rounded-lg px-2 py-2 text-[11px] font-semibold text-blue-500 hover:underline">Email employer ↗</a> : null}</div>
                               </article>
                             );
@@ -1035,7 +1065,7 @@ function WorkspaceClient() {
                               const assessment = assessments[job.id];
                               if (!assessment) return null;
                               const fit = assessment.factorAssessment?.overallRating ?? null;
-                              const nextMove = assessment.applicationPathway?.steps?.[0] || assessment.nextActions?.[0] || assessment.decisionSummary;
+                              const nextMove = getJobNextMove(job, assessment);
                               return (
                                 <tr key={job.id} className="border-b border-[var(--border)] last:border-0 align-top hover:bg-[var(--background)] transition-colors">
                                   <td className="px-4 py-3"><button type="button" onClick={() => handleSelectJob(job)} className="max-w-[260px] text-left"><span className="block truncate text-[10px] font-mono uppercase tracking-wider text-[var(--muted-foreground)]">{job.company}</span><span className="mt-1 block text-sm font-semibold text-[var(--foreground)]">{job.title}</span><span className="mt-1 block truncate text-[10px] text-[var(--muted-foreground)]">{job.location} · {job.workStyle}</span></button></td>
@@ -1044,7 +1074,7 @@ function WorkspaceClient() {
                                   <td className="px-3 py-3"><span className="block max-w-[170px] text-[10px] leading-relaxed text-[var(--foreground)]">{assessment.factorAssessment?.eligibility.status || 'Needs verification'}</span>{assessment.factorAssessment?.eligibility.blockers?.length ? <span className="mt-1 block text-[9px] text-rose-500">{assessment.factorAssessment.eligibility.blockers.length} blocker(s) noted</span> : null}</td>
                                   <td className="px-3 py-3"><span className="inline-flex rounded-full border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--foreground)]">{STAGES.find(stage => stage.id === job.stage)?.label || job.stage}</span></td>
                                   <td className="px-3 py-3"><span className="block text-[11px] font-semibold text-[var(--foreground)]">{job.salaryRange && job.salaryRange !== 'N/A' ? job.salaryRange : 'Not stated'}</span><span className="mt-1 block text-[9px] text-[var(--muted-foreground)]">{job.salaryCurrency || ''}{job.salaryPayPeriod && job.salaryPayPeriod !== 'Not stated' ? ' · ' + job.salaryPayPeriod : ''}</span></td>
-                                  <td className="px-4 py-3"><span className="block max-w-[230px] text-[10px] leading-relaxed text-[var(--foreground)]">{nextMove}</span><button type="button" onClick={() => setSelectedJobIdForSchedule(job.id)} className="mt-2 text-[10px] font-semibold text-blue-500 hover:underline">Schedule next move</button></td>
+                                  <td className="px-4 py-3"><span className="block text-[9px] font-semibold text-[var(--muted-foreground)]">{nextMove.label}</span><span className="mt-1 block max-w-[230px] text-[10px] leading-relaxed text-[var(--foreground)]">{nextMove.text}</span><button type="button" onClick={() => setSelectedJobIdForSchedule(job.id)} className="mt-2 text-[10px] font-semibold text-blue-500 hover:underline">Schedule next move</button></td>
                                 </tr>
                               );
                             })}
