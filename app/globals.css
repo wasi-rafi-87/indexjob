@@ -59,8 +59,8 @@ body {
 }
 
 :root { color-scheme: light; }
-html[data-theme="dark"] { color-scheme: dark; --background:#0a1018; --foreground:#e7edf5; --card:rgba(19,29,42,.91); --card-foreground:#e7edf5; --popover:rgba(15,23,34,.98); --popover-foreground:#e7edf5; --primary:#e7edf5; --primary-foreground:#0a1018; --muted:#1b2938; --muted-foreground:#a5b2c3; --border:#2a394a; }
-html[data-theme="dark"] body { background:var(--background); color:var(--foreground); }
+html[data-theme="dark"] { color-scheme: dark; background:#000000; --background:#000000; --foreground:#f2f4f7; --card:rgba(13,16,21,.98); --card-foreground:#f2f4f7; --popover:rgba(10,12,16,.99); --popover-foreground:#f2f4f7; --primary:#f2f4f7; --primary-foreground:#050505; --muted:#14171c; --muted-foreground:#a0a7b2; --border:#282d35; }
+html[data-theme="dark"] body { background:#000000 !important; color:var(--foreground); }
 html[data-theme="dark"] .glass-monolith,
 html[data-theme="dark"] [class*="bg-white"] { background-color:var(--card) !important; color:var(--foreground); }
 html[data-theme="dark"] [class*="text-[#0b0f17]"],
@@ -78,3 +78,6 @@ html[data-theme="dark"] [class*="bg-[#f4f6f9]"] { background-color:var(--backgro
 html[data-theme="dark"] input, html[data-theme="dark"] textarea, html[data-theme="dark"] select { color:var(--foreground); }
 html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color:#8291a4; }
 html[data-theme="dark"] .label-mono { color:var(--muted-foreground); }
+html[data-theme="dark"] main { background-color:transparent; }
+html[data-theme="dark"] input:focus-visible, html[data-theme="dark"] select:focus-visible, html[data-theme="dark"] button:focus-visible, html[data-theme="dark"] a:focus-visible { outline-color:#60a5fa; }
+html[data-theme="dark"] ::selection { background:#e5e7eb; color:#000000; }
