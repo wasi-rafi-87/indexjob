@@ -157,7 +157,7 @@ for (const component of ['JobDetailModal', 'ScheduleView', 'LinkedInNetworkView'
 // Job cards and contact cards must share exactly the same employer identity logic.
 if (!/export function companiesMatch/.test(assessmentEngine)
   || !/export function findJobsForConnection/.test(assessmentEngine)
-  || !/findJobsForConnection\(c,\s*jobs\)/.test(networkView)) {
+  || !/findJobsForConnection\(\w+,\s*jobs\)/.test(networkView)) {
   fail('Network-to-job links must use the shared employer matcher in both directions.');
 }
 
