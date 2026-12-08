@@ -148,6 +148,11 @@ function JobCard({
         )}
       </div>
 
+      {/* Binary work-fit prerequisite is visible before any capability score. */}
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2">
+        <span className={`rounded-md px-2 py-1 font-mono text-[9px] font-bold ${assessment.factorAssessment?.eligibility.assessmentDecision==='No'?'bg-rose-100 text-rose-900':'bg-emerald-100 text-emerald-900'}`}>WORK FIT · {assessment.factorAssessment?.eligibility.assessmentDecision?.toUpperCase() || 'NOT CHECKED'}</span>
+        <span className="min-w-0 flex-1 text-[9px] leading-4 text-slate-600">{assessment.factorAssessment?.eligibility.decisionReasons[0] || assessment.factorAssessment?.eligibility.caveats[0] || 'No known hard work or eligibility conflict recorded.'}</span>
+      </div>
       {/* Explainable 1–10 fit. Unknown factors remain unrated. */}
       <div className="mt-3 pt-2.5 border-t border-slate-100">
         <div className="flex items-center justify-between gap-3">
