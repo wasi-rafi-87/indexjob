@@ -29,7 +29,6 @@ const globalStyles = read('app/globals.css');
 const ambientField = read('components/GlacialAmbientField.tsx');
 const jobCard = read('components/JobCard.tsx');
 const profileVault = read('components/ProfileVaultView.tsx');
-const assessmentEngine = read('lib/assessment-engine.ts');
 const networkView = read('components/LinkedInNetworkView.tsx');
 const artifactRoute = read('app/api/generate-artifact/route.ts');
 const optionalNodeVersionFiles = ['.nvmrc', '.node-version']
