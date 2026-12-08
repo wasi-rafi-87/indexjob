@@ -1430,15 +1430,20 @@ function assessJobEligibility(job: Job, profile: UserProfileAssessment): JobElig
   const preferredLocations = profile.preferredLocations || [];
   const location = normalizeSignal(job.location || '');
   const isRemote = job.workStyle === 'Remote' || /\b(remote|worldwide|global remote|work from anywhere)\b/i.test(job.location || '');
-  if (!isRemote && location && preferredLocations.length) {
+  if (!isRemote && location) {
     const locationMatches = preferredLocations.some(value => {
       const preferred = normalizeSignal(value);
       return preferred && (location.includes(preferred) || preferred.includes(location));
     });
-    if (!locationMatches && profile.relocationPreference === 'Not open') {
+    const postingCountry = countryFromLocation(job.location || '');
+    const homeCountry = countryFromLocation(profile.profileLocation || '');
+    const clearlyForeign = Boolean(postingCountry && homeCountry && postingCountry !== homeCountry);
+    if (!locationMatches && profile.relocationPreference === 'Not open' && (preferredLocations.length > 0 || clearlyForeign)) {
       reasons.push(`The role is located at “${job.location}”, outside your accepted locations, and your relocation preference is Not open.`);
-    } else if (!locationMatches && profile.relocationPreference !== 'Open') {
+    } else if (!locationMatches && preferredLocations.length && profile.relocationPreference !== 'Open') {
       caveats.push(`The role location (${job.location}) is outside your preferred locations. Confirm commute or relocation feasibility.`);
+    } else if (clearlyForeign && profile.relocationPreference !== 'Open' && profile.relocationPreference !== 'Not open') {
+      caveats.push(`The role is based in ${postingCountry}, outside your recorded home country (${homeCountry}); confirm relocation feasibility.`);
     }
   }
 
