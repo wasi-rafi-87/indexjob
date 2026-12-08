@@ -3,13 +3,12 @@
 import React, { useMemo, useState } from 'react';
 import { Job, JobAssessmentResult, UserProfileAssessment, LinkedInConnection } from '@/lib/types';
 import { findJobsForConnection } from '@/lib/assessment-engine';
-import { AlertTriangle, ArrowUpRight, BarChart3, BriefcaseBusiness, CircleHelp, Layers3, Network, Target, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BarChart3, BriefcaseBusiness, CircleHelp, Layers3, Network, Target, TrendingUp } from 'lucide-react';
 
 interface ImpactDashboardProps {
   jobs: Job[];
   connections: LinkedInConnection[];
   assessments: Record<string, JobAssessmentResult>;
-  profile: UserProfileAssessment;
   onNavigateToSchedule: () => void;
   onNavigateToNetwork: () => void;
   onSelectJob: (job: Job) => void;
@@ -44,7 +43,7 @@ function stageLabel(stage: Job['stage']): string {
   return stage === 'shortlist' ? 'Shortlist' : stage === 'applied' ? 'Applied' : stage === 'interview' ? 'Interview' : 'Offer';
 }
 
-function ImpactDashboard({ jobs, connections, assessments, profile, onNavigateToSchedule, onNavigateToNetwork, onSelectJob }: ImpactDashboardProps) {
+function ImpactDashboard({ jobs, connections, assessments, onNavigateToSchedule, onNavigateToNetwork, onSelectJob }: ImpactDashboardProps) {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [decisionFilter, setDecisionFilter] = useState<DecisionFilter>('all');
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
@@ -65,7 +64,7 @@ function ImpactDashboard({ jobs, connections, assessments, profile, onNavigateTo
     if (decisionFilter === 'priority' && !isPriority(row)) return false;
     if (decisionFilter === 'validate' && !isValidate(row)) return false;
     if (decisionFilter === 'caution' && !isCaution(row)) return false;
-    if (decisionFilter === 'unrated' && row.assessment.factorAssessment?.overallRating !== null) return false;
+    if (decisionFilter === 'unrated' && row.assessment.factorAssessment?.overallRating != null) return false;
     return true;
   }), [ranked, decisionFilter, stageFilter]);
 
@@ -75,12 +74,8 @@ function ImpactDashboard({ jobs, connections, assessments, profile, onNavigateTo
 
   const portfolio = useMemo(() => {
     const scored = ranked.filter(row => row.assessment.factorAssessment?.overallRating !== null && row.assessment.factorAssessment?.overallRating !== undefined);
-    const mean = scored.length
-      ? Math.round(scored.reduce((sum, row) => sum + (row.assessment.factorAssessment?.overallRating || 0), 0) / scored.length * 10) / 10
-      : null;
     return {
       scored: scored.length,
-      mean,
       priority: ranked.filter(isPriority).length,
       needsVerification: ranked.filter(isValidate).length,
       blocked: ranked.filter(isCaution).length
