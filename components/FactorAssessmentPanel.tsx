@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AlertTriangle, CheckCircle2, CircleHelp, FileSearch, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleHelp, FileSearch, Sparkles } from 'lucide-react';
 import { Job, JobClarificationAnswer, UserProfileAssessment, JobFitFactorAssessment } from '@/lib/types';
 import { getJobClarificationQuestions } from '@/lib/assessment-engine';
 
@@ -23,6 +23,9 @@ type Props = {
 export default function FactorAssessmentPanel({ assessment, job, profile, onAnswer }: Props) {
   const questions = getJobClarificationQuestions(job, profile);
   const answered = (profile.jobClarifications || []).filter(item => item.jobId === job.id);
+  const gateDecision = assessment.eligibility.assessmentDecision || (assessment.eligibility.blockers?.length ? 'No' : 'Yes');
+  const gateReasons = assessment.eligibility.decisionReasons || assessment.eligibility.blockers || [];
+  const gateCaveats = assessment.eligibility.caveats || assessment.eligibility.uncertainties || [];
   return <div className="space-y-4">
     {(questions.length > 0 || answered.length > 0) && <section className="rounded-2xl border border-indigo-200 bg-indigo-50/55 p-4 space-y-3" aria-label="Job-specific missing information">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-mono text-[9px] uppercase tracking-[.15em] text-indigo-700">Your input needed</p><h3 className="mt-1 text-sm font-semibold text-slate-900">Confirm the missing facts for this job</h3><p className="mt-1 max-w-xl text-[10px] leading-4 text-slate-600">These details are not in your current profile. Answer each one to refine this job only. Your answers are marked as self-reported until supporting evidence is added.</p></div><span className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-[9px] font-semibold text-indigo-800">{questions.length} unanswered</span></div>
@@ -68,13 +71,13 @@ export default function FactorAssessmentPanel({ assessment, job, profile, onAnsw
       </article>)}
     </div>
 
-    <section className={`rounded-xl border p-4 space-y-3 ${assessment.eligibility.assessmentDecision==='No'?'border-rose-300 bg-rose-50/70':'border-emerald-300 bg-emerald-50/60'}`}>
+    <section className={`rounded-xl border p-4 space-y-3 ${gateDecision==='No'?'border-rose-300 bg-rose-50/70':'border-emerald-300 bg-emerald-50/60'}`}>
       <div className="flex items-start justify-between gap-3">
         <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-slate-500">Pre-assessment decision</p><h4 className="mt-1 text-xs font-semibold text-[#0b0f17]">Work & Eligibility Fit</h4><p className="mt-1 text-[10px] leading-4 text-[#5b6475]">This gate runs before capability scoring. Unknown facts stay as caveats, not automatic rejection.</p></div>
-        <span className={`rounded-lg border px-3 py-1.5 font-mono text-sm font-bold ${assessment.eligibility.assessmentDecision==='No'?'border-rose-300 bg-rose-100 text-rose-900':'border-emerald-300 bg-emerald-100 text-emerald-900'}`}>{assessment.eligibility.assessmentDecision.toUpperCase()}</span>
+        <span className={`rounded-lg border px-3 py-1.5 font-mono text-sm font-bold ${assessment.eligibility.assessmentDecision==='No'?'border-rose-300 bg-rose-100 text-rose-900':'border-emerald-300 bg-emerald-100 text-emerald-900'}`}>{gateDecision.toUpperCase()}</span>
       </div>
-      {assessment.eligibility.decisionReasons.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-rose-800"><AlertTriangle size={11}/> Why assessment is paused</p>{assessment.eligibility.decisionReasons.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
-      {assessment.eligibility.caveats.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-amber-800"><CircleHelp size={11}/> Caveats to verify</p>{assessment.eligibility.caveats.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
+      {gateReasons.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-rose-800"><AlertTriangle size={11}/> Why assessment is paused</p>{gateReasons.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
+      {gateCaveats.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-amber-800"><CircleHelp size={11}/> Caveats to verify</p>{gateCaveats.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
       <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-slate-200 bg-white/70 px-2.5 py-1 text-[10px] font-semibold text-slate-700">{assessment.eligibility.status}</span></div>
       <p className="text-[10px] leading-4 text-[#5b6475]">{assessment.eligibility.explanation}</p>
     </section>
