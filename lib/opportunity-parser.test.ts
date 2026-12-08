@@ -328,3 +328,10 @@ test('pasted webpage navigation is not mistaken for the role title', () => {
   assert.equal(parsed.title, 'Senior Market Research Analyst');
   assert.equal(parsed.provider, 'Northstar Analytics');
 });
+
+
+test('application and incidental links are never substituted for the official source URL', () => {
+  const parsed = parseOpportunityFromText('Senior Research Analyst\nApply here: https://apply.example.org/start\nMore information: https://tracking.example.net/click');
+  assert.equal(parsed.applicationUrl, 'https://apply.example.org/start');
+  assert.equal(parsed.sourceUrl, undefined);
+});
