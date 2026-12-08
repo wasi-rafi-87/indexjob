@@ -106,11 +106,11 @@ export function nameFromLinkedInProfileUrl(value: string): string {
     let slug = decodeURIComponent(segments[1] || '');
     slug = slug
       .replace(/-[a-f0-9]{7,}$/i, '')
-      .replace(/-\\d{6,}$/, '')
-      .replace(/\\d{2,}$/, '')
+      .replace(/-\d{6,}$/, '')
+      .replace(/\d{2,}$/, '')
       .replace(/[._]+/g, '-');
     const words = slug.split('-').filter(Boolean);
-    if (!words.length || words.length > 5 || words.some(word => /^\\d+$/.test(word))) return '';
+    if (!words.length || words.length > 5 || words.some(word => /^\d+$/.test(word))) return '';
     return words.map(word => word.charAt(0).toLocaleUpperCase() + word.slice(1)).join(' ');
   } catch {
     return '';
