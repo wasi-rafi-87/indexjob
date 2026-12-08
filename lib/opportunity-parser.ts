@@ -187,8 +187,8 @@ export function parseOpportunityFromText(rawText: string, options: { sourceUrl?:
 }
 function readMeta(html: string, key: string, attribute: 'name' | 'property' = 'name'): string | undefined {
   const patterns = [
-    new RegExp('<meta\\b[^>]*' + attribute + '=["\\']' + key + '["\\'][^>]*content=["\\']([^"\\']+)["\\']', 'i'),
-    new RegExp('<meta\\b[^>]*content=["\\']([^"\\']+)["\\'][^>]*' + attribute + '=["\\']' + key + '["\\']', 'i')
+    new RegExp("<meta\\b[^>]*" + attribute + "=[\\\"']" + key + "[\\\"'][^>]*content=[\\\"']([^\\\"']+)[\\\"']", 'i'),
+    new RegExp("<meta\\b[^>]*content=[\\\"']([^\\\"']+)[\\\"'][^>]*" + attribute + "=[\\\"']" + key + "[\\\"']", 'i')
   ];
   for (const pattern of patterns) {
     const value = html.match(pattern)?.[1];
