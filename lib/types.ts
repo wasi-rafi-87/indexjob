@@ -150,21 +150,12 @@ export interface ProfileCustomField {
   enabled?: boolean;
 }
 
-export type SkillProficiency = 'Learning' | 'Basic' | 'Working' | 'Advanced' | 'Expert' | 'Not rated';
-export type SkillEvidenceBasis = 'CV-listed' | 'Self-confirmed' | 'Work example' | 'Project example' | 'Certification' | 'Course / training' | 'Not yet evidenced';
-export type SkillPriority = 'Core' | 'Supporting' | 'Interested';
+export type SkillProficiency = 'Efficient' | 'Learning' | 'Basic';
 export interface ProfileSkillRecord {
   id: string;
   name: string;
   category: string;
   proficiency: SkillProficiency;
-  evidenceBasis: SkillEvidenceBasis;
-  priority: SkillPriority;
-  yearsUsed?: number;
-  lastUsed?: 'Current' | 'Within 1 year' | '1–3 years ago' | 'Over 3 years ago' | 'Never';
-  wantsToUse?: boolean;
-  evidenceNote?: string;
-  rank?: number;
 }
 
 export type JobClarificationAnswer = 'Yes' | 'No' | 'Not sure';
