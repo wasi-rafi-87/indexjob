@@ -185,8 +185,22 @@ if (/from\s+['"](?:recharts|chart\.js|echarts|d3)['"]/.test(analysisDashboard)) 
 if (!/export interface JobApplicationPathway/.test(read('lib/types.ts'))
   || !/buildJobApplicationPathway/.test(assessmentEngine)
   || !/applicationPathway/.test(assessmentEngine)
-  || !/achievementEvidenceScore\(profile,\s*job\)/.test(assessmentEngine)) {
-  fail('Each job must retain a role-specific evidence pathway and role-relevant achievement scoring.');
+  || !/function assessJobEligibility/.test(assessmentEngine)
+  || !/assessmentDecision:\s*'Yes' \| 'No'/.test(read('lib/types.ts'))
+  || !/function normalizeAssessmentWeights/.test(assessmentEngine)
+  || /id:\s*'achievements'/.test(assessmentEngine)
+  || /id:\s*'workEligibility'/.test(assessmentEngine)) {
+  fail('Each job must retain an evidence pathway, a separate YES/NO eligibility gate and exactly eight non-achievement scoring factors with persisted Likert weights.');
+}
+const eligibilityGateIndex = assessmentEngine.indexOf("const eligibility = assessJobEligibility(job, profile);");
+const eligibilityNoIndex = assessmentEngine.indexOf("if (eligibility.assessmentDecision === 'No')", eligibilityGateIndex);
+const capabilityScoreIndex = assessmentEngine.indexOf("const skillFit = calculateSkillFit(job, profile);", eligibilityGateIndex);
+if (eligibilityGateIndex < 0 || eligibilityNoIndex < eligibilityGateIndex || capabilityScoreIndex < eligibilityNoIndex) {
+  fail('Work & Eligibility must gate the capability engine before any skill matching or role-fit scoring occurs.');
+}
+if (!/normalizeAssessmentWeights\(profile\.assessmentWeights\)/.test(assessmentEngine)
+  || !/weight:\s*weights\[row\.id\]/.test(assessmentEngine)) {
+  fail('The exact saved 1–5 Likert weight must be the score multiplier for every assessed job.');
 }
 if (!/assessmentProfileKey/.test(workspacePage)
   || !/jobClarificationKeys/.test(workspacePage)
