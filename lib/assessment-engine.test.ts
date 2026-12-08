@@ -507,7 +507,7 @@ test('company-stage and team preference synonyms are compared without relying on
   assert.ok(factor?.supportingEvidence.some(item => /Team environment: explicit posting language aligns/i.test(item)));
 });
 
-test('non-open relocation is reflected for a clearly foreign on-site location, not assumed for remote work', () => {
+test('non-open relocation blocks clearly foreign on-site roles, not remote roles with unclear country scope', () => {
   const profile: UserProfileAssessment = {
     ...calibratedProfile,
     targetRole: '',
@@ -517,9 +517,10 @@ test('non-open relocation is reflected for a clearly foreign on-site location, n
   };
   const onSite = assessJob({ ...role, location: 'London, United Kingdom', workStyle: 'On-site' }, profile);
   const remote = assessJob({ ...role, location: 'London, United Kingdom', workStyle: 'Remote' }, profile);
-  const score = (result: ReturnType<typeof assessJob>) => result.factorAssessment?.factors.find(item => item.id === 'careerAlignment')?.rating ?? null;
-  assert.ok((score(onSite) || 0) < (score(remote) || 0));
-  assert.ok(onSite.factorAssessment?.factors.find(item => item.id === 'careerAlignment')?.supportingEvidence.some(item => /Relocation: the posting is in/i.test(item)));
+  assert.equal(onSite.factorAssessment?.eligibility.assessmentDecision, 'No');
+  assert.equal(onSite.factorAssessment?.overallRating, null);
+  assert.equal(remote.factorAssessment?.eligibility.assessmentDecision, 'Yes');
+  assert.ok(remote.factorAssessment?.eligibility.caveats.some(item => /remote|work|authorization/i.test(item)));
 });
 
 test('nationality and residence alone do not mark a candidate eligible for work', () => {
@@ -847,9 +848,14 @@ test('standalone achievement and outcome fields never influence role-fit scores'
     minimumYearsExperience: undefined
   };
 
-  const baseline = assessJob(financialRole, profile);
-  const achievementHeavy: UserProfileAssessment = {
+  const baselineProfile: UserProfileAssessment = {
     ...profile,
+    achievements: [],
+    workHistory: [{ role: 'Analyst', employer: 'Example Co', description: 'General administrative support.', achievements: [] }]
+  };
+  const baseline = assessJob(financialRole, baselineProfile);
+  const achievementHeavy: UserProfileAssessment = {
+    ...baselineProfile,
     achievements: ['Prepared monthly financial reports and analysed budget variances in Excel, reducing reporting time by 20%.'],
     workHistory: [{ role: 'Analyst', employer: 'Example Co', description: 'General administrative support.', achievements: ['Built a full financial dashboard and reduced reporting time by 70%.'] }]
   };
