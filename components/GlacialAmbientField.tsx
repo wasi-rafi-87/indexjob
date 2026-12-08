@@ -101,9 +101,14 @@ export default function GlacialAmbientField() {
 
     const renderFrame = () => {
       ctx.clearRect(0, 0, width, height);
+      const darkMode = document.documentElement.dataset.theme === 'dark';
+      // Dark mode is a true black canvas: keep the ambient layer fully transparent.
+      if (darkMode) {
+        rafId = 0;
+        return;
+      }
 
       // One restrained ambient field adapts to the current theme and responds to pointer movement.
-      const darkMode = document.documentElement.dataset.theme === 'dark';
       const gradA = ctx.createRadialGradient(
         width * 0.82 + pointer.x * 18,
         height * 0.14 + pointer.y * 14,
@@ -210,6 +215,16 @@ export default function GlacialAmbientField() {
     };
 
     renderFrame();
+    const themeObserver = new MutationObserver(() => {
+      if (document.documentElement.dataset.theme === 'dark') {
+        if (rafId) window.cancelAnimationFrame(rafId);
+        rafId = 0;
+        ctx.clearRect(0, 0, width, height);
+      } else if (!document.hidden && rafId === 0) {
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
     const handleVisibility = () => {
       if (!document.hidden && !prefersReduced) {
@@ -221,6 +236,7 @@ export default function GlacialAmbientField() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      themeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('visibilitychange', handleVisibility);
