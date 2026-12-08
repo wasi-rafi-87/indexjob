@@ -139,8 +139,8 @@ export interface LinkedInConnection {
 }
 
 export type AssessmentFactorId =
-  | 'responsibilities' | 'skills' | 'experience' | 'achievements' | 'education'
-  | 'industry' | 'seniority' | 'transferability' | 'workEligibility' | 'careerAlignment';
+  | 'responsibilities' | 'skills' | 'experience' | 'education'
+  | 'industry' | 'seniority' | 'transferability' | 'careerAlignment';
 
 export interface ProfileCustomField {
   id: string;
@@ -212,6 +212,10 @@ export interface JobFitFactor {
 
 export interface JobEligibilityAssessment {
   status: 'Eligible' | 'Potential blocker' | 'Needs verification' | 'No explicit restriction found';
+  /** Binary gate that must pass before role-fit analysis is run. */
+  assessmentDecision: 'Yes' | 'No';
+  decisionReasons: string[];
+  caveats: string[];
   blockers: string[];
   uncertainties: string[];
   explanation: string;
@@ -353,7 +357,7 @@ export interface JobAssessmentResult {
   strategicAction: 'Apply Immediately' | 'Schedule Tailored Prep' | 'Address Skill Gap First' | 'High Friction - Caution';
   calculatedAt: string;
   evidenceConfidence: 'High' | 'Moderate' | 'Low' | 'Insufficient';
-  /** Percentage of the ten factors with evidence; this is evidence coverage, not a role-fit score. */
+  /** Percentage of the eight weighted factors with evidence; this is coverage, not a role-fit score. */
   evidenceCoverage: number;
   /** Human-readable recommendation label derived from the decision score and evidence confidence. */
   decisionLabel: JobDecisionLabel;
