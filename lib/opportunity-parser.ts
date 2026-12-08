@@ -111,12 +111,13 @@ function extractDeadline(text: string): string | undefined {
   const y = parsed.getFullYear(), m = String(parsed.getMonth()+1).padStart(2,'0'), d = String(parsed.getDate()).padStart(2,'0');
   return `${y}-${m}-${d}`;
 }
-function getProvider(lines: string[], title: string): string {
-  const labelled = lines.find(line => /^(?:provider|offered by|host institution|sponsor|organization|organisation)\s*[:：-]/i.test(line));
-  if (labelled) return clean(labelled.split(/[:：-]/).slice(1).join(':'));
-  const candidates = lines.slice(1, 8).filter(line => line.length >= 3 && line.length <= 90 && !/deadline|scholarship|fellowship|grant|funding|apply now|fully funded|tuition|\b(?:usd|bdt|eur|gbp|inr)\b|award of|eligible applicants|applications? close/i.test(line));
-  return candidates[0] || 'Provider not identified';
+function getProvider(lines: string[], _title: string): string {
+  const labelled = lines.find(line => /^(?:company|employer|provider|offered by|host institution|sponsor|organization|organisation)\s*[:：-]/i.test(line));
+  if (!labelled) return 'Provider not identified';
+  const value = clean(labelled.split(/[:：-]/).slice(1).join(':'));
+  return value || 'Provider not identified';
 }
+
 export function parseOpportunityFromText(rawText: string, options: { sourceUrl?: string; source?: 'URL' | 'Pasted text' | 'File' | 'Manual'; fileName?: string } = {}): Partial<Opportunity> {
   const text = clean(rawText).length ? rawText.replace(/\r/g,'') : '';
   const lines = text.split(/\n+/).map(clean).filter(Boolean);
@@ -238,7 +239,7 @@ export function parseOpportunityFromHtml(html: string, sourceUrl?: string): Part
     || (h1 ? stripHtmlToText(h1) : undefined)
     || (html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ? stripHtmlToText(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '') : undefined);
   if (title && title.length > 2 && title.length < 180) parsed.title = title.replace(/\s+[|·•]\s+[^|·•]{2,80}$/, '').trim();
-  const explicitCompany = structuredCompany || readMeta(html, 'og:site_name', 'property') || readMeta(html, 'application-name') || readMeta(html, 'publisher');
+  const explicitCompany = structuredCompany || readMeta(html, 'company') || readMeta(html, 'employer');
   if (explicitCompany) parsed.provider = explicitCompany;
   const description = readMeta(html, 'description') || readMeta(html, 'og:description', 'property');
   if (description && description.length > 30) parsed.description = [description, parsed.description].filter(Boolean).join('\n\n').slice(0, 100000);
