@@ -195,7 +195,7 @@ export default function ProfileVaultView({
     { label: 'Target role or role family', complete: Boolean(profile.targetRole?.trim() || profile.preferredRoleFamilies?.length) },
     { label: 'Education history', complete: (profile.educationBackground || []).length > 0 },
     { label: 'Work history or internship record', complete: Boolean(profile.workHistory?.length || profile.workExperience?.trim()) },
-    { label: 'Skills with proficiency and evidence', complete: Boolean(profile.skillRecords?.some(item => item.proficiency !== 'Not rated' && item.evidenceBasis !== 'Not yet evidenced') || profile.primarySkills?.length) },
+    { label: 'Selected skills with a self-rated level', complete: Boolean(profile.skillRecords?.length || profile.primarySkills?.length || profile.secondarySkills?.length) },
     { label: 'Measurable achievements', complete: Boolean(profile.achievements?.length) },
     { label: 'Projects / portfolio evidence', complete: Boolean(profile.notableProjects?.length || profile.portfolioUrl) },
     { label: 'Certifications / training', complete: Boolean(profile.certifications?.length || profile.training?.length) },
@@ -445,25 +445,18 @@ export default function ProfileVaultView({
 
           <div>
             <span className="label-mono text-[#5b6475] block mb-2">
-              Profile Skills ({profile.primarySkills.length + profile.secondarySkills.length})
+              Profile Skills ({profile.skillRecords?.length || profile.primarySkills.length + profile.secondarySkills.length})
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {profile.primarySkills.map((s, i) => (
-                <span
-                  key={i}
-                  className="px-2 py-0.5 rounded-md bg-[#0b0f17] text-white font-mono text-[11px]"
-                >
-                  {s}
-                </span>
-              ))}
-              {profile.secondarySkills.map((s, i) => (
-                <span
-                  key={i}
-                  className="px-2 py-0.5 rounded-md bg-slate-50 text-[#0b0f17] font-mono text-[11px] border border-[#dce2ec]"
-                >
-                  {s}
-                </span>
-              ))}
+              {profile.skillRecords?.length
+                ? profile.skillRecords.map(item => (
+                  <span key={item.id} className="px-2 py-0.5 rounded-md bg-[#0b0f17] text-white font-mono text-[11px]">
+                    {item.name} · {item.proficiency}
+                  </span>
+                ))
+                : [...profile.primarySkills, ...profile.secondarySkills].map((skill, i) => (
+                  <span key={i} className="px-2 py-0.5 rounded-md bg-[#0b0f17] text-white font-mono text-[11px]">{skill}</span>
+                ))}
             </div>
           </div>
         </div>
