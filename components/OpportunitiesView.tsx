@@ -87,7 +87,7 @@ const OpportunityCard = React.memo(function OpportunityCard({ opportunity, onEdi
 });
 
 const OpportunitiesView = React.memo(function OpportunitiesView({
-  opportunities, onAddOpportunity, onUpdateOpportunity, onDeleteOpportunity, onScheduleOpportunity,
+  opportunities, onAddOpportunity, onUpdateOpportunity, onDeleteOpportunity,
   openOpportunityId, onClearOpenOpportunity
 }: Props) {
   const [query, setQuery] = useState('');
@@ -283,7 +283,7 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
       </section>)}
     </div>
 
-    {grouped.completed.length > 0 && <section className="space-y-2"><h2 className="label-mono text-[var(--muted-foreground)]">Completed / closed · {grouped.completed.length}</h2><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{grouped.completed.map(item => <OpportunityCard key={item.id} opportunity={item} onEdit={openEdit} onDelete={onDeleteOpportunity} onSchedule={onScheduleOpportunity} onMove={(op, nextStage) => onUpdateOpportunity({ ...op, stage: nextStage })} onDragStart={dragStart}/>)}</div></section>}
+    {grouped.completed.length > 0 && <section className="space-y-2"><h2 className="label-mono text-[var(--muted-foreground)]">Completed / closed · {grouped.completed.length}</h2><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{grouped.completed.map(item => <OpportunityCard key={item.id} opportunity={item} onEdit={openEdit} onDelete={onDeleteOpportunity} onMove={(op, nextStage) => onUpdateOpportunity({ ...op, stage: nextStage })} onDragStart={dragStart}/>)}</div></section>}
 
     {editorOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setEditorOpen(false); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="opportunity-editor-title" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-2xl sm:p-6">
