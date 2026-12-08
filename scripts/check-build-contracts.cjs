@@ -22,6 +22,8 @@ const uploadLimits = read('lib/upload-limits.ts');
 const opportunityRoute = read('app/api/parse-opportunity/route.ts');
 const opportunityView = read('components/OpportunitiesView.tsx');
 const workspacePage = read('app/page.tsx');
+const globalStyles = read('app/globals.css');
+const ambientField = read('components/GlacialAmbientField.tsx');
 const jobCard = read('components/JobCard.tsx');
 const profileVault = read('components/ProfileVaultView.tsx');
 const assessmentEngine = read('lib/assessment-engine.ts');
@@ -190,6 +192,23 @@ if (!/assessmentProfileKey/.test(workspacePage)
   fail('Job-specific clarification changes must not invalidate every unrelated job assessment.');
 }
 
+// The job landing page must separate attention, evidence comparison and execution.
+for (const mode of ["id: 'focus'", "id: 'compare'", "id: 'pipeline'"]) {
+  if (!workspacePage.includes(mode)) fail(`Job workspace is missing its required view: ${mode}.`);
+}
+if (!/role="group"[\s\S]*?aria-label="Job workspace views"/.test(workspacePage)
+  || !/setJobView\(e\.key === '1'/.test(workspacePage)
+  || !/STORAGE_KEYS\.jobView/.test(workspacePage)
+  || !/decisionOrder/.test(workspacePage)
+  || !/FIT ≠ HIRING PROBABILITY/.test(workspacePage)) {
+  fail('Job views must retain accessible switching, persisted preference, explainable queue order and clear score interpretation.');
+}
+if (!/--background:#000000/.test(globalStyles)
+  || !/if \(darkMode\)\s*\{[\s\S]*?return;/.test(ambientField)
+  || !/themeObserver\.observe/.test(ambientField)) {
+  fail('Dark mode must preserve a pure black canvas while pausing and resuming the ambient layer safely.');
+}
+
 if (!fs.existsSync(path.join(root, 'scripts/check-source-syntax.cjs'))) fail('The standalone source-syntax checker is missing from the QA workflow.');
 
-console.log(`Build contracts passed: fetch click handler, Netlify Node ${configuredNode}, npm 10.9.2, package Node engine, ${optionalNodeVersionFiles.length} optional Node version hint(s), standard Next.js production build, documented .next output, Next 15 ESLint compatibility, independent QA verification, Netlify-safe upload limits and incremental UI performance safeguards are aligned.`);
+console.log(`Build contracts passed: fetch click handler, Netlify Node ${configuredNode}, npm 10.9.2, package Node engine, ${optionalNodeVersionFiles.length} optional Node version hint(s), standard Next.js production build, documented .next output, Next 15 ESLint compatibility, independent QA verification, Netlify-safe upload limits, three accessible job decision views, pure-black dark canvas and incremental UI performance safeguards are aligned.`);
