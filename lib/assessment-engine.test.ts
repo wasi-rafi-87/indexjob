@@ -711,6 +711,124 @@ test('employer matching is consistent across job and network views and avoids em
   assert.deepEqual(findJobsForConnection(emptyCompanyContact, [matchingJob, unrelatedJob]), []);
 });
 
+test('achievement evidence is scored only when it is relevant to the individual posting', () => {
+  const profile: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE,
+    targetRole: '',
+    yearsOfExperience: 0,
+    currentSeniority: 'Not specified',
+    educationBackground: [],
+    primarySkills: [],
+    secondarySkills: [],
+    workExperience: '',
+    workHistory: [],
+    notableProjects: [],
+    achievements: ['Organized a campus football tournament for 80 students.'],
+    industryExperience: [],
+    tools: []
+  };
+  const financialRole: Job = {
+    ...role,
+    id: 'financial-analyst-evidence',
+    title: 'Financial Analyst',
+    company: 'Northstar Bank',
+    industry: 'Financial Services',
+    department: 'Finance',
+    industryEvidence: 'Stated',
+    workStyle: 'Not stated',
+    experienceLevel: 'Not stated',
+    salaryRange: 'N/A',
+    salaryCurrency: undefined,
+    salaryPayPeriod: 'Not stated',
+    requiredSkills: ['Financial Reporting', 'Excel'],
+    preferredSkills: [],
+    tags: ['Financial Reporting', 'Excel'],
+    requirements: ['Prepare financial reporting and Excel analysis.'],
+    responsibilities: ['Analyse budget variances and prepare monthly financial reports.'],
+    description: 'Financial analyst role focused on financial reporting and Excel analysis.',
+    minimumYearsExperience: undefined
+  };
+
+  const unrelated = assessJob(financialRole, profile).factorAssessment?.factors.find(factor => factor.id === 'achievements');
+  assert.equal(unrelated?.rating, null, 'A measurable but unrelated achievement must not earn an achievement rating.');
+  assert.ok(unrelated?.gaps.some(gap => /not clearly connected to this posting/i.test(gap)));
+
+  const relevantProfile = {
+    ...profile,
+    achievements: ['Prepared monthly financial reports and analysed budget variances in Excel, reducing reporting time by 20%.']
+  };
+  const relevant = assessJob(financialRole, relevantProfile).factorAssessment?.factors.find(factor => factor.id === 'achievements');
+  assert.notEqual(relevant?.rating, null, 'A role-relevant achievement with action and a real metric should be assessed.');
+  assert.ok(relevant?.supportingEvidence.some(item => /role-relevant/i.test(item)));
+});
+
+test('experience scoring requires a declared duration or a job-specific confirmation and respects that confirmation', () => {
+  const experienceRole: Job = {
+    ...role,
+    id: 'experience-confirmation-role',
+    minimumYearsExperience: 3,
+    requiredSkills: [],
+    preferredSkills: [],
+    tags: [],
+    requirements: [],
+    responsibilities: [],
+    description: 'Business Analyst role requiring three years of relevant experience.',
+    salaryRange: 'N/A',
+    salaryCurrency: undefined,
+    salaryPayPeriod: 'Not stated'
+  };
+  const unverifiedDuration: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE,
+    targetRole: '',
+    yearsOfExperience: 5,
+    experienceEvidence: 'Not stated',
+    currentSeniority: 'Not specified',
+    educationBackground: [],
+    primarySkills: [],
+    secondarySkills: [],
+    workExperience: '',
+    workHistory: [],
+    notableProjects: [],
+    achievements: []
+  };
+  const unknown = assessJob(experienceRole, unverifiedDuration).factorAssessment?.factors.find(factor => factor.id === 'experience');
+  assert.equal(unknown?.rating, null, 'A number with no recorded evidence basis must not be treated as verified relevant tenure.');
+
+  const jobSpecificYes: UserProfileAssessment = {
+    ...unverifiedDuration,
+    jobClarifications: [{
+      id: 'experience-confirmed',
+      jobId: experienceRole.id,
+      key: jobClarificationKey('Experience', 'minimum-years'),
+      category: 'Experience',
+      label: '3+ years of relevant experience',
+      answer: 'Yes',
+      updatedAt: '2026-12-08T00:00:00.000Z'
+    }]
+  };
+  const confirmed = assessJob(experienceRole, jobSpecificYes).factorAssessment?.factors.find(factor => factor.id === 'experience');
+  assert.equal(confirmed?.rating, 7, 'An explicit job-specific yes is recorded as moderate self-reported evidence, not ignored or treated as verified tenure.');
+});
+
+test('each job receives an application pathway that keeps eligibility and fit separate', () => {
+  const candidate = {
+    ...calibratedProfile,
+    workExperience: 'Conducted market research, prepared Excel reports and coordinated stakeholder interviews.',
+    workHistory: [{
+      role: 'Business Development Intern',
+      employer: 'Mutual Trust Bank PLC',
+      description: 'Researched partners and prepared operating procedures.',
+      achievements: ['Prepared a structured partner assessment and presented findings.']
+    }],
+    notableProjects: ['Market research project with competitor mapping and recommendations.']
+  };
+  const result = assessJob(role, candidate);
+  assert.ok(result.applicationPathway);
+  assert.ok(result.applicationPathway?.steps.length >= 2 && result.applicationPathway.steps.length <= 3);
+  assert.ok(['Blocked', 'Validate first', 'Build proof', 'Ready to prepare'].includes(result.applicationPathway?.applicationReadiness || ''));
+  assert.ok(result.applicationPathway?.summary.length > 20);
+});
+
 test('network matches improve execution progress but never inflate the role-fit score', () => {
   const withoutContacts = assessJob(role, calibratedProfile, 0);
   const withContacts = assessJob(role, calibratedProfile, 2);
