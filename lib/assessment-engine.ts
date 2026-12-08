@@ -1794,7 +1794,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   const specialistGap = specialistSoftwareEvidence(job, profile);
   const requiredSkillRows = (skillFit.evidenceDetails || []).filter(item => item.priority === 'Required');
   const directlyMatchedRequiredSkills = requiredSkillRows.filter(item => item.match === 'Direct').length;
-  const criticalRequirementCap = requiredSkillRows.length >= 3 && directlyMatchedRequiredSkills / requiredSkillRows.length < 1 / 3 ? 4 : null;
+  const criticalRequirementCap = requiredSkillRows.length >= 2 && directlyMatchedRequiredSkills / requiredSkillRows.length < 0.5 ? 4 : null;
   const evidenceCaps = [specialistGap?.cap, criticalRequirementCap, hasHardPreferenceConflict ? 3 : null].filter((value): value is number => value !== null && value !== undefined);
   const evidenceCap = evidenceCaps.length ? Math.min(...evidenceCaps) : null;
   const uncappedRating = weightedRated.length >= 5 && ratedCoreCapabilities >= 2 && rawWeightedRating !== null
@@ -1813,7 +1813,7 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
   const priorityGaps = unique([
     ...factors.filter(factor => factor.rating !== null && factor.rating <= 5 && factor.weight > 0).sort((a, b) => (b.weight - a.weight) || ((a.rating || 0) - (b.rating || 0))).slice(0, 5).map(factor => `${factor.label}: ${factor.rating}/10`),
     ...(specialistGap ? [specialistGap.gap] : []),
-    ...(criticalRequirementCap !== null ? ['Fewer than one in three stated required skills has direct profile support.'] : [])
+    ...(criticalRequirementCap !== null ? ['Less than half of the stated required skills has direct profile support.'] : [])
   ]).slice(0, 7);
   const nextActions = unique([
     ...factors.filter(factor => factor.weight > 0 && (factor.rating === null || factor.rating <= 5)).sort((a, b) => b.weight - a.weight).flatMap(factor => factor.gaps.slice(0, 2)),
