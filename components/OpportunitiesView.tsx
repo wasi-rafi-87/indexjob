@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Opportunity, OpportunityStage, UserProfileAssessment } from '@/lib/types';
 import { OPPORTUNITY_UPLOAD_MAX_BYTES } from '@/lib/upload-limits';
 import { parseOpportunityFromText } from '@/lib/opportunity-parser';
@@ -121,8 +121,14 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
     setPaste(item.description || ''); setMessage(''); setEditorOpen(true);
   };
   const update = (key: keyof Opportunity, value: unknown) => setDraft(previous => ({ ...previous, [key]: value }));
+  useEffect(() => {
+    if (!openOpportunityId) return;
+    const target = opportunities.find(item => item.id === openOpportunityId);
+    if (target) openEdit(target);
+    onClearOpenOpportunity?.();
+  }, [openOpportunityId, opportunities, onClearOpenOpportunity]);
 
-  const fetchUrl = async (raw: string) => {
+  const fetchUrl = async (raw: string, targetStage?: OpportunityStage) => {
     const source = normalizeUrl(raw);
     if (!source) { setMessage('Enter a valid public http:// or https:// URL.'); return; }
     setBusy(true); setMessage('Reading the source webpage…');
@@ -133,7 +139,7 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'The source could not be read.');
       const preserved = editingId ? { id: draft.id, addedAt: draft.addedAt, stage: draft.stage, scheduledData: draft.scheduledData } : {};
-      setDraft({ ...blankDraft(), ...preserved, ...(data.opportunity || {}), sourceUrl: data.opportunity?.sourceUrl || source });
+      setDraft({ ...blankDraft(), ...preserved, ...(data.opportunity || {}), stage: targetStage || preserved.stage || draft.stage || 'discovered', sourceUrl: data.opportunity?.sourceUrl || source });
       setUrl(source);
       setMessage(data.status === 'fetched_url'
         ? 'Page retrieved. Check the extracted role, company and source details before saving.'
@@ -176,7 +182,7 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
     setEditorOpen(false); setMessage('');
   };
 
-  const ingestFile = async (file: File) => {
+  const ingestFile = async (file: File, targetStage: OpportunityStage = 'discovered') => {
     const extensionOk = /\.(pdf|docx|txt|md|html?|csv)$/i.test(file.name);
     if (!extensionOk) { setMessage('Supported files: PDF, DOCX, TXT, MD, HTML and CSV.'); return; }
     if (!file.size) { setMessage('The selected file is empty.'); return; }
@@ -187,7 +193,7 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
       const response = await fetch('/api/parse-opportunity', { method: 'POST', body: form });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Document parsing failed.');
-      const saved = onAddOpportunity({ ...data.opportunity, stage: 'discovered', evidence: { ...data.opportunity?.evidence, source: 'File' } });
+      const saved = onAddOpportunity({ ...data.opportunity, stage: targetStage, evidence: { ...data.opportunity?.evidence, source: 'File' } });
       setMessage('Document imported. Open the new record to verify its extracted facts.');
       setDraft({ ...blankDraft(), ...data.opportunity, id: saved.id }); setEditorOpen(false);
     } catch (error) {
@@ -203,7 +209,7 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
   const handleDrop = async (event: React.DragEvent, stage: OpportunityStage) => {
     event.preventDefault(); event.stopPropagation(); setDragOver(false);
     const files = Array.from(event.dataTransfer.files || []);
-    if (files.length) { for (const file of files) await ingestFile(file); return; }
+    if (files.length) { for (const file of files) await ingestFile(file, stage); return; }
     const plain = event.dataTransfer.getData('text/plain').trim();
     const uri = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).map(value => value.trim()).find(value => value && !value.startsWith('#')) || '';
     const html = event.dataTransfer.getData('text/html');
@@ -218,7 +224,7 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
     const droppedUrl = normalizeUrl(uri || plainUrl || anchor);
     if (droppedUrl) {
       setUrl(droppedUrl); setEditorOpen(true); setEditingId(null); setDraft({ ...blankDraft(), stage });
-      await fetchUrl(droppedUrl); return;
+      await fetchUrl(droppedUrl, stage); return;
     }
     const droppedText = plain.length > 20 ? plain : html.length > 40 ? html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
     if (droppedText.length > 20) {
