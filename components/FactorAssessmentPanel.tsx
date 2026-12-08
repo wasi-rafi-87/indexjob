@@ -53,7 +53,7 @@ export default function FactorAssessmentPanel({ assessment, job, profile, onAnsw
       {assessment.factors.map((factor, index) => <article key={factor.id} className="rounded-xl border border-[#dce2ec] bg-white p-3.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="font-mono text-[9px] uppercase tracking-wider text-[#8892a2]">{String(index + 1).padStart(2, '0')} · Weight {factor.weight}</div>
+            <div className="font-mono text-[9px] uppercase tracking-wider text-[#8892a2]">{String(index + 1).padStart(2, '0')} · Priority ×{factor.weight}</div>
             <h4 className="mt-1 text-xs font-semibold text-[#0b0f17]">{factor.label}</h4>
           </div>
           <span className={`shrink-0 rounded-lg border px-2 py-1 font-mono text-xs font-bold tabular-nums ${ratingTone(factor.rating)}`}>{factor.rating === null ? 'N/R' : `${factor.rating}/10`}</span>
@@ -68,11 +68,14 @@ export default function FactorAssessmentPanel({ assessment, job, profile, onAnsw
       </article>)}
     </div>
 
-    <section className="rounded-xl border border-[#dce2ec] bg-white p-4 space-y-3">
-      <div className="flex items-start justify-between gap-3"><div><h4 className="text-xs font-semibold text-[#0b0f17]">Work eligibility & practical restrictions</h4><p className="mt-1 text-[10px] leading-4 text-[#5b6475]">This is separate from capability fit. An unknown requirement is not treated as eligible.</p></div><ShieldCheck className="h-4 w-4 shrink-0 text-slate-500"/></div>
-      <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-700">{assessment.eligibility.status}</span></div>
-      {assessment.eligibility.blockers.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-rose-800"><AlertTriangle size={11}/> Potential blockers</p>{assessment.eligibility.blockers.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
-      {assessment.eligibility.uncertainties.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-amber-800"><CircleHelp size={11}/> Needs verification</p>{assessment.eligibility.uncertainties.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
+    <section className={`rounded-xl border p-4 space-y-3 ${assessment.eligibility.assessmentDecision==='No'?'border-rose-300 bg-rose-50/70':'border-emerald-300 bg-emerald-50/60'}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-slate-500">Pre-assessment decision</p><h4 className="mt-1 text-xs font-semibold text-[#0b0f17]">Work & Eligibility Fit</h4><p className="mt-1 text-[10px] leading-4 text-[#5b6475]">This gate runs before capability scoring. Unknown facts stay as caveats, not automatic rejection.</p></div>
+        <span className={`rounded-lg border px-3 py-1.5 font-mono text-sm font-bold ${assessment.eligibility.assessmentDecision==='No'?'border-rose-300 bg-rose-100 text-rose-900':'border-emerald-300 bg-emerald-100 text-emerald-900'}`}>{assessment.eligibility.assessmentDecision.toUpperCase()}</span>
+      </div>
+      {assessment.eligibility.decisionReasons.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-rose-800"><AlertTriangle size={11}/> Why assessment is paused</p>{assessment.eligibility.decisionReasons.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
+      {assessment.eligibility.caveats.length > 0 && <div className="space-y-1"><p className="flex items-center gap-1 text-[10px] font-semibold text-amber-800"><CircleHelp size={11}/> Caveats to verify</p>{assessment.eligibility.caveats.map(item=><p key={item} className="text-[11px] leading-4 text-[#5b6475]">· {item}</p>)}</div>}
+      <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-slate-200 bg-white/70 px-2.5 py-1 text-[10px] font-semibold text-slate-700">{assessment.eligibility.status}</span></div>
       <p className="text-[10px] leading-4 text-[#5b6475]">{assessment.eligibility.explanation}</p>
     </section>
 
