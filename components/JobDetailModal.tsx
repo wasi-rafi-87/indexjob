@@ -251,6 +251,16 @@ export default function JobDetailModal({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4 text-sm text-slate-700">
           {activeSection === 'Fit' && <>
+            {assessment?.applicationPathway && <section className="rounded-xl border border-[#dce2ec] bg-slate-50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><p className="text-[9px] font-mono uppercase tracking-[0.15em] text-[#5b6475]">Role-specific execution route</p><h3 className="mt-1 text-sm font-semibold text-[#0b0f17]">{assessment.applicationPathway.summary}</h3></div>
+                <span className="rounded-full border border-[#dce2ec] bg-white px-2.5 py-1 text-[9px] font-semibold text-[#5b6475]">{assessment.applicationPathway.applicationReadiness}</span>
+              </div>
+              <ol className="grid gap-2 sm:grid-cols-3">
+                {assessment.applicationPathway.steps.map((step,index)=><li key={step} className="flex gap-2 rounded-lg border border-[#dce2ec] bg-white p-2.5 text-[10px] leading-4 text-[#5b6475]"><span className="font-mono font-semibold text-[#0b0f17]">{index+1}.</span><span>{step}</span></li>)}
+              </ol>
+              <p className="text-[9px] leading-4 text-[#8892a2]">This pathway is an evidence-based action plan, not a prediction of selection or hiring speed.</p>
+            </section>}
             {assessment?.factorAssessment ? <FactorAssessmentPanel assessment={assessment.factorAssessment} job={job} profile={profile} onAnswer={onUpdateClarification} /> : <section className="rounded-xl border border-[#dce2ec] bg-slate-50 p-4"><h3 className="text-xs font-bold uppercase tracking-wider text-[#5b6475]">Role assessment unavailable</h3><p className="mt-2 text-xs leading-5 text-[#5b6475]">This saved assessment predates the explainable 1–10 model. Reopen the workspace after updating the profile to recalculate it. Missing evidence remains unknown rather than receiving a default score.</p></section>}
             <section className="rounded-xl border border-[#dce2ec] p-4 space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#5b6475]">Posting facts used in this comparison</h3>
