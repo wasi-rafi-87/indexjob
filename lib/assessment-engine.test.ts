@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_USER_PROFILE, assessJob, classifyEvidenceConfidence, calculateCompatibility, calculateSkillFit,
+  DEFAULT_USER_PROFILE, DEFAULT_ASSESSMENT_WEIGHTS, ASSESSMENT_FACTOR_DEFINITIONS, normalizeAssessmentWeights, assessJob, classifyEvidenceConfidence, calculateCompatibility, calculateSkillFit,
   applyScheduleUpdate, clearJobSchedule, parseSalaryBounds, sortScheduledJobs,
   nextConnectionStatus, validateVaultBackup, calculateTargetRoleAlignment, getJobClarificationQuestions, jobClarificationKey,
   companiesMatch, findMatchingConnections, findJobsForConnection, assessJob
@@ -323,16 +323,18 @@ test('role scores change when project, work-history and education evidence chang
   ].includes(strong.decisionLabel));
 });
 
-test('role analysis surfaces evidence gaps and practical constraints separately from capability', () => {
-  const remoteOnly = { ...calibratedProfile, preferredWorkType: 'Remote Only' as const, workExperience: 'Managed local branch partnerships and prepared financial reports.', notableProjects: ['Retail banking analysis project.'] };
+test('a hard work-arrangement conflict returns NO and stops capability scoring', () => {
+  const remoteOnly = { ...calibratedProfile, preferredWorkType: 'Remote Only' as const, preferredWorkStyles: ['Remote'], workExperience: 'Managed local branch partnerships and prepared financial reports.', notableProjects: ['Retail banking analysis project.'] };
   const onSiteRole = { ...role, workStyle: 'On-site' as const, title: 'Digital Marketing Executive', requiredSkills: ['SEO', 'Google Analytics'], tags: ['SEO', 'Google Analytics'], responsibilities: ['Manage SEO performance and digital acquisition campaigns'] };
   const result = assessJob(onSiteRole, remoteOnly);
-  const workFactor = result.factorAssessment?.factors.find(factor => factor.id === 'workEligibility');
-  assert.ok(workFactor?.rating !== null && (workFactor?.rating || 10) <= 2);
-  assert.ok(result.nextActions.some(action => /work arrangement conflicts/i.test(action)));
+  assert.equal(result.factorAssessment?.eligibility.assessmentDecision, 'No');
+  assert.equal(result.factorAssessment?.overallRating, null, 'A failed gate must not be compensated by a high capability fit.');
+  assert.equal(result.factorAssessment?.ratedFactorCount, 0);
+  assert.ok(result.factorAssessment?.eligibility.decisionReasons.some(reason => /Remote Only|outside the work arrangements/i.test(reason)));
+  assert.ok(result.notScored);
 });
 
-test('role assessment returns ten explainable whole-number factors and no percentage match', () => {
+test('role assessment returns eight explainable whole-number factors and no percentage match', () => {
   const evidenceRichProfile: UserProfileAssessment = {
     ...calibratedProfile,
     targetRole: 'Business Analyst',
@@ -348,8 +350,9 @@ test('role assessment returns ten explainable whole-number factors and no percen
   };
   const result = assessJob(role, evidenceRichProfile);
   const factors = result.factorAssessment?.factors || [];
-  assert.equal(factors.length, 10);
-  assert.equal(new Set(factors.map(factor => factor.id)).size, 10);
+  assert.equal(factors.length, 8);
+  assert.equal(new Set(factors.map(factor => factor.id)).size, 8);
+  assert.deepEqual(factors.map(factor => factor.id), ASSESSMENT_FACTOR_DEFINITIONS.map(factor => factor.id));
   assert.ok(factors.every(factor => factor.rating === null || (Number.isInteger(factor.rating) && factor.rating >= 1 && factor.rating <= 10)));
   assert.ok(result.factorAssessment?.ratedFactorCount >= 4);
   assert.ok(result.factorAssessment?.overallRating === null || (Number.isInteger(result.factorAssessment?.overallRating) && result.factorAssessment.overallRating >= 1 && result.factorAssessment.overallRating <= 10));
@@ -387,18 +390,17 @@ test('high evidence confidence requires corroborated factor evidence, not just a
   );
 });
 
-test('assessment weights are configurable and a zero weight removes a factor from the overall calculation', () => {
-  const defaultResult = assessJob(role, calibratedProfile);
-  const noSkillWeight = assessJob(role, {
-    ...calibratedProfile,
-    assessmentWeights: { skills: 0 }
-  });
-  const skillFactor = noSkillWeight.factorAssessment?.factors.find(factor => factor.id === 'skills');
-  assert.ok(skillFactor);
-  assert.equal(skillFactor?.weight, 0);
-  assert.ok(skillFactor?.rating !== null, 'Factor remains visible even when it is excluded from the overall score');
-  assert.equal(noSkillWeight.factorAssessment?.ratedFactorCount, defaultResult.factorAssessment?.ratedFactorCount, 'Evidence remains counted when a factor is excluded from weighting.');
-  assert.ok((noSkillWeight.factorAssessment?.weightedFactorCount || 0) < (defaultResult.factorAssessment?.weightedFactorCount || 0));
+test('eight saved Likert weights preserve 1–5 values and a priority of 3 has more influence than 2', () => {
+  assert.equal(ASSESSMENT_FACTOR_DEFINITIONS.length, 8);
+  assert.ok(Object.values(DEFAULT_ASSESSMENT_WEIGHTS).every(value => value >= 1 && value <= 5));
+  assert.equal(normalizeAssessmentWeights({ skills: 2 }).skills, 2);
+  assert.equal(normalizeAssessmentWeights({ skills: 3 }).skills, 3);
+  assert.equal(normalizeAssessmentWeights({ skills: 16 }).skills, 3, 'Legacy 0–30 values are migrated to the nearest 1–5 multiplier.');
+  const priorityTwo = assessJob(role, { ...calibratedProfile, assessmentWeights: { skills: 2 } }).factorAssessment?.factors.find(factor => factor.id === 'skills');
+  const priorityThree = assessJob(role, { ...calibratedProfile, assessmentWeights: { skills: 3 } }).factorAssessment?.factors.find(factor => factor.id === 'skills');
+  assert.equal(priorityTwo?.weight, 2);
+  assert.equal(priorityThree?.weight, 3);
+  assert.ok((priorityThree?.weight || 0) > (priorityTwo?.weight || 0));
 });
 
 test('custom profile fields can provide contextual evidence without pretending to be verified work history', () => {
@@ -413,7 +415,7 @@ test('custom profile fields can provide contextual evidence without pretending t
   assert.equal(sqlEvidence?.match, 'Direct');
 });
 
-test('volunteering, training, awards and publications inform transferable evidence without becoming paid-work tenure', () => {
+test('volunteering, awards and publications can inform transferable evidence, while training is not a scoring input', () => {
   const candidate: UserProfileAssessment = {
     ...DEFAULT_USER_PROFILE,
     volunteering: ['Coordinated stakeholder interviews and market research for a community enterprise programme.'],
@@ -433,9 +435,8 @@ test('volunteering, training, awards and publications inform transferable eviden
   assert.equal(skills.notScored, undefined);
   const bySignal = Object.fromEntries((skills.evidenceDetails || []).map(item => [item.signal, item]));
   assert.equal(bySignal['Market Research']?.match, 'Transferable');
-  assert.equal(bySignal['Power BI']?.match, 'Transferable');
-  assert.equal(bySignal['Power BI']?.source, 'Transferable experience');
-  assert.ok(getJobClarificationQuestions(posting, candidate).some(question => question.label === 'Power BI'), 'A transferable record still triggers a practical-skill confirmation when no work/project proof is recorded.');
+  assert.equal(bySignal['Power BI']?.match, 'No evidence', 'Course/training records do not establish a skill signal.');
+  assert.ok(getJobClarificationQuestions(posting, candidate).some(question => question.label === 'Power BI'), 'A course/training record does not suppress the job-specific capability confirmation.');
   assert.equal(candidate.yearsOfExperience, 0, 'Volunteering and training must not be converted into employment years.');
 });
 
@@ -808,7 +809,7 @@ test('employer matching is consistent across job and network views and avoids em
   assert.deepEqual(findJobsForConnection(emptyCompanyContact, [matchingJob, unrelatedJob]), []);
 });
 
-test('achievement evidence is scored only when it is relevant to the individual posting', () => {
+test('standalone achievement and outcome fields never influence role-fit scores', () => {
   const profile: UserProfileAssessment = {
     ...DEFAULT_USER_PROFILE,
     targetRole: '',
@@ -846,17 +847,20 @@ test('achievement evidence is scored only when it is relevant to the individual 
     minimumYearsExperience: undefined
   };
 
-  const unrelated = assessJob(financialRole, profile).factorAssessment?.factors.find(factor => factor.id === 'achievements');
-  assert.equal(unrelated?.rating, null, 'A measurable but unrelated achievement must not earn an achievement rating.');
-  assert.ok(unrelated?.gaps.some(gap => /none is clearly connected to this posting/i.test(gap)));
-
-  const relevantProfile = {
+  const baseline = assessJob(financialRole, profile);
+  const achievementHeavy: UserProfileAssessment = {
     ...profile,
-    achievements: ['Prepared monthly financial reports and analysed budget variances in Excel, reducing reporting time by 20%.']
+    achievements: ['Prepared monthly financial reports and analysed budget variances in Excel, reducing reporting time by 20%.'],
+    workHistory: [{ role: 'Analyst', employer: 'Example Co', description: 'General administrative support.', achievements: ['Built a full financial dashboard and reduced reporting time by 70%.'] }]
   };
-  const relevant = assessJob(financialRole, relevantProfile).factorAssessment?.factors.find(factor => factor.id === 'achievements');
-  assert.notEqual(relevant?.rating, null, 'A role-relevant achievement with action and a real metric should be assessed.');
-  assert.ok(relevant?.supportingEvidence.some(item => /role-relevant/i.test(item)));
+  const withAchievementFields = assessJob(financialRole, achievementHeavy);
+  assert.deepEqual(
+    withAchievementFields.factorAssessment?.factors.map(factor => factor.rating),
+    baseline.factorAssessment?.factors.map(factor => factor.rating),
+    'Standalone achievement fields cannot raise or lower any factor rating.'
+  );
+  assert.equal(withAchievementFields.factorAssessment?.overallRating, baseline.factorAssessment?.overallRating);
+  assert.equal(withAchievementFields.factorAssessment?.factors.some(factor => (factor.id as string) === 'achievements'), false);
 });
 
 test('experience scoring requires a declared duration or a job-specific confirmation and respects that confirmation', () => {
