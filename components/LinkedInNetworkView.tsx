@@ -87,6 +87,7 @@ function AddForm({
   const [message, setMessage] = useState('');
   const [messageTone, setMessageTone] = useState<'neutral' | 'success' | 'warning'>('neutral');
   const requestSequence = useRef(0);
+  const lastProcessedUrl = useRef('');
 
   const setFeedback = (value: string, tone: 'neutral' | 'success' | 'warning' = 'neutral') => {
     setMessage(value);
@@ -101,13 +102,16 @@ function AddForm({
     }
     setUrl(canonicalUrl);
     const fallbackName = nameFromLinkedInProfileUrl(canonicalUrl);
-    if (fallbackName && !name.trim()) setName(fallbackName);
-    if (!preserveInput) {
+    if (!preserveInput && lastProcessedUrl.current && lastProcessedUrl.current !== canonicalUrl) {
+      setName(fallbackName);
       setRole('');
       setHeadline('');
       setProfileImageUrl('');
-      if (!initial.company) setCompany('');
+      setCompany(initial.company || '');
+    } else if (fallbackName && !name.trim()) {
+      setName(fallbackName);
     }
+    lastProcessedUrl.current = canonicalUrl;
     const requestId = ++requestSequence.current;
     if (!/^https:\/\/(?:[a-z0-9-]+\.)?linkedin\.com\/(?:in|pub)\//i.test(canonicalUrl)) {
       setFeedback('The Sales Navigator link is saved. LinkedIn requires your signed-in session for lead details; paste the visible card text to fill the fields.', 'warning');
