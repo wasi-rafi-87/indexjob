@@ -1187,7 +1187,14 @@ function WorkspaceClient() {
                             <div role="region" aria-label={stage.label + ' roles, horizontally scrollable'} tabIndex={0} className="flex min-h-[150px] items-stretch gap-3 overflow-x-auto overscroll-x-contain rounded-xl pt-2 pb-3 scroll-smooth snap-x snap-mandatory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40">
                               {stageJobs.length === 0 ? <button type="button" onClick={() => {setNewJobStage(stage.id);setIsNewJobOpen(true)}} className="flex min-h-[140px] w-[min(340px,84vw)] shrink-0 snap-start flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] p-6 text-center text-xs text-[var(--muted-foreground)] transition-all hover:border-blue-400"><span className="font-mono text-[10px] uppercase tracking-wider">Drop role here or click to add</span></button> : stageJobs.map(job => {
                                 const assessment = assessments[job.id];
-                                if (!assessment) return null;
+                                if (!assessment) return (
+                                  <div key={job.id} className="w-[min(390px,86vw)] shrink-0 snap-start rounded-xl border border-dashed border-blue-200 bg-white/75 px-4 py-5">
+                                    <p className="text-[10px] font-mono uppercase tracking-[0.12em] text-blue-700">Role imported</p>
+                                    <p className="mt-2 text-sm font-semibold text-[#0b0f17]">{job.title}</p>
+                                    <p className="mt-1 text-xs text-[#5b6475]">Calculating the evidence-based fit score in the background…</p>
+                                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full w-2/5 animate-pulse rounded-full bg-blue-500" /></div>
+                                  </div>
+                                );
                                 const matchingCount = (connectionsByJobId[job.id] || []).length;
                                 return <div key={job.id} className="w-[min(390px,86vw)] shrink-0 snap-start"><JobCard job={job} assessment={assessment} matchingConnectionsCount={matchingCount} onSelect={handleSelectJob} onRemove={handleRemoveJob} onDragStart={handleDragStart} onDragEnd={handleDragEnd}/></div>;
                               })}
