@@ -44,11 +44,10 @@ const shortSource = (value?: string) => {
   try { return new URL(value).hostname.replace(/^www\./, ''); } catch { return value; }
 };
 
-const OpportunityCard = React.memo(function OpportunityCard({ opportunity, onEdit, onDelete, onSchedule, onMove, onDragStart }: {
+const OpportunityCard = React.memo(function OpportunityCard({ opportunity, onEdit, onDelete, onMove, onDragStart }: {
   opportunity: Opportunity;
   onEdit: (item: Opportunity) => void;
   onDelete: (id: string) => void;
-  onSchedule: (item: Opportunity) => void;
   onMove: (item: Opportunity, stage: OpportunityStage) => void;
   onDragStart: (event: React.DragEvent, id: string) => void;
 }) {
@@ -76,7 +75,6 @@ const OpportunityCard = React.memo(function OpportunityCard({ opportunity, onEdi
         {opportunity.sourceUrl && <a href={opportunity.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate text-xs text-[var(--primary)] hover:underline"><Link2 size={12}/>Source</a>}
         {opportunity.applicationUrl && <a href={opportunity.applicationUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate text-xs text-[var(--primary)] hover:underline"><ExternalLink size={12}/>Apply</a>}
       </div>
-      <button onClick={() => onSchedule(opportunity)} className="text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Schedule</button>
     </div>
     <div className="mt-2 flex items-center justify-between">
       <span className="truncate text-[10px] text-[var(--muted-foreground)]">{shortSource(opportunity.sourceUrl) || 'Source not attached'}</span>
@@ -279,7 +277,7 @@ const OpportunitiesView = React.memo(function OpportunitiesView({
       {STAGES.map(stage => <section key={stage.id} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }} onDrop={event => { void handleDrop(event, stage.id); }} className="min-w-0">
         <div className="mb-2 flex items-center justify-between"><h2 className="label-mono text-[var(--muted-foreground)]">{stage.label}</h2><span className="font-mono text-xs">{grouped[stage.id]?.length || 0}</span></div>
         <div className="min-h-[180px] space-y-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)]/50 p-2">
-          {(grouped[stage.id] || []).map(item => <OpportunityCard key={item.id} opportunity={item} onEdit={openEdit} onDelete={onDeleteOpportunity} onSchedule={onScheduleOpportunity} onMove={(op, nextStage) => onUpdateOpportunity({ ...op, stage: nextStage })} onDragStart={dragStart}/>)}
+          {(grouped[stage.id] || []).map(item => <OpportunityCard key={item.id} opportunity={item} onEdit={openEdit} onDelete={onDeleteOpportunity} onMove={(op, nextStage) => onUpdateOpportunity({ ...op, stage: nextStage })} onDragStart={dragStart}/>)}
           {(grouped[stage.id] || []).length === 0 && <div className="flex min-h-[130px] items-center justify-center text-center text-xs text-[var(--muted-foreground)]">Drop an opportunity here</div>}
         </div>
       </section>)}
