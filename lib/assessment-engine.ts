@@ -1158,7 +1158,7 @@ function industryAliases(industry: string): string[] {
   return map[key] || [industry.toLowerCase()];
 }
 
-function achievementEvidenceScore(profile: UserProfileAssessment): { score: number | null; evidence: string[]; gaps: string[] } {
+function achievementEvidenceScore(profile: UserProfileAssessment, job: Job): { score: number | null; evidence: string[]; gaps: string[] } {
   const lines = [
     ...(profile.achievements || []),
     ...(profile.workHistory || []).flatMap(item => [...(item.achievements || []), item.description]),
@@ -1168,18 +1168,40 @@ function achievementEvidenceScore(profile: UserProfileAssessment): { score: numb
   ].join('\n').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const substantive = lines.filter(line => line.length >= 18);
   if (!substantive.length) return { score: null, evidence: [], gaps: ['Add achievements or work examples with your contribution and result.'] };
-  const action = substantive.filter(line => /\b(led|built|managed|analysed|analyzed|delivered|increased|reduced|improved|launched|created|supported|coordinated|negotiated|implemented|prepared|designed|executed|owned|automated|developed|researched|evaluated|presented|advised|generated|optimized|optimised|streamlined|trained|mentored|maintained|monitored|forecasted|modeled|modelled|secured|achieved|resolved|introduced|transformed)\b/i.test(line));
-  const metrics = substantive.filter(line => /(?:\b\d+(?:\.\d+)?\s*(?:%|k|m|million|thousand|hours?|days?|weeks?|months?|years?|clients?|users?|projects?|accounts?|employees?|people)\b|[$৳€£]\s*\d)/i.test(line));
-  const ownership = substantive.filter(line => /\b(owned|led|managed|headed|spearheaded|independently|end-to-end|cross-functional|responsible for)\b/i.test(line));
+
+  const roleText = [
+    job.title, job.department, job.description,
+    ...(job.responsibilities || []), ...(job.requirements || []),
+    ...(job.requiredSkills || []), ...(job.preferredSkills || []), ...(job.tags || [])
+  ].join(' ');
+  const roleSignals = unique([
+    ...(job.requiredSkills || []), ...(job.preferredSkills || []), ...(job.tags || []),
+    job.department, job.industry
+  ].filter(value => value && value !== 'Unclassified'));
+  const relevant = substantive.filter(line =>
+    roleSignals.some(signal => signalMatches(signal, line)) ||
+    (contextualRelevance(line, roleText) ?? 0) >= 36
+  );
+  if (!relevant.length) {
+    return {
+      score: null,
+      evidence: [],
+      gaps: ['Your profile contains achievements, but none is clearly connected to this posting yet. Link a genuine outcome to one of the role’s responsibilities or required capabilities.']
+    };
+  }
+
+  const action = relevant.filter(line => /\b(led|built|managed|analysed|analyzed|delivered|increased|reduced|improved|launched|created|supported|coordinated|negotiated|implemented|prepared|designed|executed|owned|automated|developed|researched|evaluated|presented|advised|generated|optimized|optimised|streamlined|trained|mentored|maintained|monitored|forecasted|modeled|modelled|secured|achieved|resolved|introduced|transformed)\b/i.test(line));
+  const metrics = relevant.filter(line => /(?:\b\d+(?:\.\d+)?\s*(?:%|k|m|million|thousand|hours?|days?|weeks?|months?|years?|clients?|users?|projects?|accounts?|employees?|people)\b|[$৳€£]\s*\d)/i.test(line));
+  const ownership = relevant.filter(line => /\b(owned|led|managed|headed|spearheaded|independently|end-to-end|cross-functional|responsible for)\b/i.test(line));
   const evidence = [
-    `${substantive.length} substantive work or project statement(s) recorded`,
-    ...(action.length ? [`${action.length} statement(s) describe a concrete action`] : []),
-    ...(metrics.length ? [`${metrics.length} statement(s) contain a measurable result or scope`] : []),
-    ...(ownership.length ? [`${ownership.length} statement(s) indicate ownership or leadership`] : [])
+    `${relevant.length} role-relevant work or project statement(s) identified from ${substantive.length} substantive profile statement(s)`,
+    ...(action.length ? [`${action.length} relevant statement(s) describe a concrete action`] : []),
+    ...(metrics.length ? [`${metrics.length} relevant statement(s) contain measurable scope or outcomes`] : []),
+    ...(ownership.length ? [`${ownership.length} relevant statement(s) indicate ownership or leadership`] : [])
   ];
   const score = Math.min(97, 34 + Math.min(3, action.length) * 10 + Math.min(3, metrics.length) * 13 + (ownership.length ? 8 : 0));
   const gaps = [
-    ...(!action.length ? ['Clarify what you personally did, rather than listing responsibilities only.'] : []),
+    ...(!action.length ? ['Clarify what you personally did in the role-relevant example, rather than listing the task only.'] : []),
     ...(!metrics.length ? ['Add genuine scale, volume, time saved, revenue, quality or delivery outcomes where available.'] : []),
     ...(!ownership.length ? ['Clarify ownership, decision-making scope or stakeholders where relevant.'] : [])
   ];
@@ -1506,15 +1528,18 @@ function buildFactorAssessment(job: Job, profile: UserProfileAssessment, skillFi
       : Math.round(responsibilityScore * 0.7 + otherRequirementScore * 0.3);
 
   const yearsClarification = clarificationFor(profile, job.id, jobClarificationKey('Experience', 'minimum-years'));
-  const yearsScore = job.minimumYearsExperience && profile.yearsOfExperience > 0
+  const supportedExperienceDuration = profile.yearsOfExperience > 0 &&
+    Boolean(profile.experienceEvidence && profile.experienceEvidence !== 'Not stated');
+  const tenureAlignment = job.minimumYearsExperience && supportedExperienceDuration
     ? yearsFit(job.minimumYearsExperience, profile.yearsOfExperience)
-    : yearsClarification === 'Yes' ? 68
-      : yearsClarification === 'No' ? 2
-        : profile.yearsOfExperience > 0 && workRelevance !== null
-          ? Math.round(workRelevance * 0.6 + 75 * 0.4)
-          : workRelevance;
+    : null;
+  const yearsScore = yearsClarification === 'Yes' ? Math.max(68, tenureAlignment ?? 0)
+    : yearsClarification === 'No' ? 2
+      : tenureAlignment !== null
+        ? workRelevance !== null ? Math.round(tenureAlignment * 0.65 + workRelevance * 0.35) : tenureAlignment
+        : workRelevance;
 
-  const achievement = achievementEvidenceScore(profile);
+  const achievement = achievementEvidenceScore(profile, job);
   const education = job.requiredEducation?.length
     ? educationFit(job.requiredEducation, profile.educationBackground || []) ?? (() => {
         const answers = job.requiredEducation!.map(item => clarificationFor(profile, job.id, jobClarificationKey('Education', item)));
