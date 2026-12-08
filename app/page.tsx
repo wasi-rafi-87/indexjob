@@ -303,6 +303,8 @@ function buildConnectionRecord(
 }
 
 function WorkspaceClient() {
+  // Preload job details on mount, including touch devices where hover never fires.
+  useEffect(() => { void preloadJobDetailModal(); }, []);
   const [jobs, setJobs] = useState<Job[]>(INITIAL_JOBS);
   const [connections, setConnections] = useState<LinkedInConnection[]>(INITIAL_CONNECTIONS);
   const [profile, setProfile] = useState<UserProfileAssessment>(DEFAULT_USER_PROFILE);
