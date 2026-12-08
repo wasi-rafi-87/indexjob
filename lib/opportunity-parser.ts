@@ -184,19 +184,87 @@ export function parseOpportunityFromText(rawText: string, options: { sourceUrl?:
     }
   };
 }
+function readMeta(html: string, key: string, attribute: 'name' | 'property' = 'name'): string | undefined {
+  const patterns = [
+    new RegExp('<meta\\b[^>]*' + attribute + '=["\\']' + key + '["\\'][^>]*content=["\\']([^"\\']+)["\\']', 'i'),
+    new RegExp('<meta\\b[^>]*content=["\\']([^"\\']+)["\\'][^>]*' + attribute + '=["\\']' + key + '["\\']', 'i')
+  ];
+  for (const pattern of patterns) {
+    const value = html.match(pattern)?.[1];
+    if (value) return clean(value.replace(/&amp;/g, '&').replace(/&quot;/g, '"'));
+  }
+  return undefined;
+}
+function readJsonLd(html: string): Record<string, unknown>[] {
+  const records: Record<string, unknown>[] = [];
+  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const parsed: unknown = JSON.parse((match[1] || '').trim());
+      const visit = (value: unknown) => {
+        if (Array.isArray(value)) { value.forEach(visit); return; }
+        if (!value || typeof value !== 'object') return;
+        const item = value as Record<string, unknown>;
+        records.push(item);
+        if (item['@graph']) visit(item['@graph']);
+        if (item.itemListElement) visit(item.itemListElement);
+      };
+      visit(parsed);
+    } catch { /* Continue with other structured data and page metadata. */ }
+  }
+  return records;
+}
+function structuredName(value: unknown): string | undefined {
+  if (typeof value === 'string') return clean(value);
+  if (value && typeof value === 'object' && 'name' in value && typeof (value as { name?: unknown }).name === 'string') return clean((value as { name: string }).name);
+  return undefined;
+}
 export function parseOpportunityFromHtml(html: string, sourceUrl?: string): Partial<Opportunity> {
-  const canonical = html.match(/<link\b[^>]*rel=[\"']canonical[\"'][^>]*href=[\"']([^\"']+)[\"']/i)?.[1]
-    || html.match(/<meta\b[^>]*(?:property|name)=[\"']og:url[\"'][^>]*content=[\"']([^\"']+)[\"']/i)?.[1];
+  const records = readJsonLd(html);
+  const job = records.find(item => {
+    const type = item['@type'];
+    return (Array.isArray(type) ? type : [type]).some(value => typeof value === 'string' && /JobPosting/i.test(value));
+  });
+  const structuredTitle = structuredName(job?.title);
+  const structuredCompany = structuredName(job?.hiringOrganization);
+  const canonical = html.match(/<link\b[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']/i)?.[1]
+    || readMeta(html, 'og:url', 'property');
   const resolvedSource = safeHttpUrl(sourceUrl) || safeHttpUrl(canonical);
   const text = stripHtmlToText(html);
   const parsed = parseOpportunityFromText(text, { sourceUrl: resolvedSource, source: 'URL' });
+  const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1];
+  const title = structuredTitle
+    || readMeta(html, 'og:title', 'property')
+    || readMeta(html, 'twitter:title')
+    || (h1 ? stripHtmlToText(h1) : undefined)
+    || (html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ? stripHtmlToText(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '') : undefined);
+  if (title && title.length > 2 && title.length < 180) parsed.title = title.replace(/\s+[|·•]\s+[^|·•]{2,80}$/, '').trim();
+  const explicitCompany = structuredCompany || readMeta(html, 'og:site_name', 'property') || readMeta(html, 'application-name') || readMeta(html, 'publisher');
+  if (explicitCompany) parsed.provider = explicitCompany;
+  const description = readMeta(html, 'description') || readMeta(html, 'og:description', 'property');
+  if (description && description.length > 30) parsed.description = [description, parsed.description].filter(Boolean).join('\n\n').slice(0, 100000);
+  if (job) {
+    const jobDescription = typeof job.description === 'string' ? stripHtmlToText(job.description) : '';
+    if (jobDescription.length > 30) parsed.description = jobDescription.slice(0, 100000);
+    const location = job.jobLocation;
+    const locations = Array.isArray(location) ? location : location ? [location] : [];
+    const placeNames = locations.map(item => {
+      if (!item || typeof item !== 'object') return '';
+      const address = (item as Record<string, unknown>).address;
+      if (!address || typeof address !== 'object') return '';
+      const a = address as Record<string, unknown>;
+      return [a.addressLocality, a.addressRegion, a.addressCountry].filter(Boolean).join(', ');
+    }).filter(Boolean);
+    if (placeNames.length) parsed.country = placeNames.join(' / ');
+    const employment = Array.isArray(job.employmentType) ? job.employmentType.join(', ') : job.employmentType;
+    if (typeof employment === 'string') parsed.targetLevels = [...(parsed.targetLevels || []), employment];
+    const validThrough = typeof job.validThrough === 'string' ? job.validThrough : '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(validThrough)) parsed.deadline = validThrough.slice(0, 10);
+  }
   const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   const applyAnchor = anchors.find(match => /apply|application portal|submit application|apply now/i.test(stripHtmlToText(match[2] || '')));
   if (applyAnchor) {
-    try {
-      const safe = safeHttpUrl(applyAnchor[1], resolvedSource);
-      if (safe) parsed.applicationUrl = safe;
-    } catch { /* ignore malformed application link */ }
+    const safe = safeHttpUrl(applyAnchor[1], resolvedSource);
+    if (safe) parsed.applicationUrl = safe;
   }
   return parsed;
 }
