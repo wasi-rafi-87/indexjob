@@ -166,6 +166,30 @@ for (const field of ['workHistory', 'skillRecords', 'achievements', 'certificati
 if (!/Never invent companies, achievements, metrics, dates/.test(artifactRoute)) {
   fail('Career document generation must retain the no-fabricated-evidence instruction.');
 }
+
+// Keep Analysis limited to five lightweight, memoized decision views.
+const analysisDashboard = read('components/ImpactDashboard.tsx');
+for (const section of ['01 · Portfolio ranking', '02 · Score anatomy', '03 · Decision matrix', '04 · Application pipeline', '05 · Network leverage']) {
+  if (!analysisDashboard.includes(section)) fail(`Analysis is missing its required decision view: ${section}`);
+}
+if (!/React\.memo\(ImpactDashboard\)/.test(analysisDashboard)) {
+  fail('Analysis must be memoized to avoid rerendering its visual models on unrelated updates.');
+}
+if (/from\s+['"](?:recharts|chart\.js|echarts|d3)['"]/.test(analysisDashboard)) {
+  fail('Analysis should use lightweight native visuals rather than adding a charting dependency.');
+}
+if (!/export interface JobApplicationPathway/.test(read('lib/types.ts'))
+  || !/buildJobApplicationPathway/.test(assessmentEngine)
+  || !/applicationPathway/.test(assessmentEngine)
+  || !/achievementEvidenceScore\(profile,\s*job\)/.test(assessmentEngine)) {
+  fail('Each job must retain a role-specific evidence pathway and role-relevant achievement scoring.');
+}
+if (!/assessmentProfileKey/.test(workspacePage)
+  || !/jobClarificationKeys/.test(workspacePage)
+  || !/jobClarificationKey/.test(workspacePage)) {
+  fail('Job-specific clarification changes must not invalidate every unrelated job assessment.');
+}
+
 if (!fs.existsSync(path.join(root, 'scripts/check-source-syntax.cjs'))) fail('The standalone source-syntax checker is missing from the QA workflow.');
 
 console.log(`Build contracts passed: fetch click handler, Netlify Node ${configuredNode}, npm 10.9.2, package Node engine, ${optionalNodeVersionFiles.length} optional Node version hint(s), standard Next.js production build, documented .next output, Next 15 ESLint compatibility, independent QA verification, Netlify-safe upload limits and incremental UI performance safeguards are aligned.`);
