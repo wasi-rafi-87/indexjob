@@ -8,13 +8,11 @@ export const CV_IMPORT_GROUPS = {
   work: ['yearsOfExperience', 'experienceEvidence', 'currentSeniority', 'workExperience', 'workHistory'],
   projects: ['notableProjects', 'shippedProjectsCount'],
   achievements: ['achievements'],
-  certifications: ['certifications'],
   languages: ['languages', 'languageProficiency'],
   summary: ['cvSummary', 'cvFileName'],
   awards: ['awards'],
   publications: ['publications'],
   volunteering: ['volunteering'],
-  training: ['training'],
   interests: ['interests'],
   additional: ['additionalInformation', 'cvAdditionalSections'],
   sourceText: ['cvRawText', 'cvAttachments']
