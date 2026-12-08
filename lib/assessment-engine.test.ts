@@ -68,6 +68,25 @@ test('missing required capabilities stay in the skills denominator rather than d
   assert.equal(result.components.find(item => item.name === 'Required capabilities')?.pointsScored, Math.round(82 / 3));
 });
 
+test('multiple unsupported required skills prevent unrelated dimensions from creating a good match', () => {
+  const posting: Job = {
+    ...role,
+    id: 'business-role-critical-skills-gap',
+    requiredSkills: ['SAP S/4HANA', 'French language proficiency', 'Supply chain forecasting'],
+    preferredSkills: [],
+    tags: ['SAP S/4HANA', 'French language proficiency', 'Supply chain forecasting'],
+    requirements: ['SAP S/4HANA', 'French language proficiency', 'Supply chain forecasting']
+  };
+  const profile: UserProfileAssessment = {
+    ...calibratedProfile,
+    skillRecords: [{ id: 'excel', name: 'Excel', category: 'Business', proficiency: 'Efficient' }]
+  };
+  const result = assessJob(posting, profile);
+  assert.ok(result.factorAssessment?.overallRating === null || result.factorAssessment.overallRating <= 4);
+  assert.notEqual(result.decisionLabel, 'Priority application');
+  assert.ok(result.factorAssessment?.priorityGaps.some(item => /less than half/i.test(item)));
+});
+
 test('software developer role cannot score as a credible fit from a non-technical business profile', () => {
   const developer: Job = {
     ...role, id: 'software-developer-no-match', title: 'Software Developer', department: 'Engineering',
