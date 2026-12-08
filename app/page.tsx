@@ -699,8 +699,8 @@ function WorkspaceClient() {
     showToast(`Updated engagement action to "${selectedAction}"`);
   };
 
-  const handleUpdateConnectionBrief = (id: string, brief: NonNullable<LinkedInConnection['generatedBrief']>) => {
-    setConnections((prev) => prev.map((c) => c.id === id ? { ...c, generatedBrief: brief } : c));
+  const handleUpdateConnectionProfileImage = (id: string, profileImageUrl: string) => {
+    setConnections((prev) => prev.map((c) => c.id === id ? { ...c, profileImageUrl } : c));
   };
 
   const handleUpdateConnectionNotes = (id: string, notes: string) => {
@@ -992,7 +992,7 @@ function WorkspaceClient() {
                 onUpdateStatus={handleUpdateConnectionStatus}
                 onUpdateAction={handleUpdateConnectionAction}
                 onUpdateNotes={handleUpdateConnectionNotes}
-                onUpdateBrief={handleUpdateConnectionBrief}
+                onUpdateProfileImage={handleUpdateConnectionProfileImage}
                 onDeleteConnection={handleDeleteConnection}
                 onSelectJob={(j) => setSelectedJobIdForDetail(j.id)}
               />
