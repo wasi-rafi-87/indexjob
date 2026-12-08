@@ -1093,7 +1093,6 @@ function WorkspaceClient() {
                 jobs={jobs}
                 connections={connections}
                 assessments={assessments}
-                profile={profile}
                 onNavigateToSchedule={() => setActiveTab('schedule')}
                 onNavigateToNetwork={() => setActiveTab('network')}
                 onSelectJob={(j) => setSelectedJobIdForDetail(j.id)}
