@@ -9,8 +9,7 @@
     "lint": "eslint .",
     "test": "node scripts/run-tests.cjs",
     "typecheck": "next typegen && tsc --noEmit",
-    "verify": "npm run test && node scripts/check-source-syntax.cjs && node scripts/check-build-contracts.cjs && npm run typecheck",
-    "prebuild": "npm run test && node scripts/check-source-syntax.cjs && node scripts/check-build-contracts.cjs"
+    "verify": "npm run test && node scripts/check-source-syntax.cjs && node scripts/check-build-contracts.cjs && npm run typecheck"
   },
   "dependencies": {
     "@google/genai": "3.6.1",
