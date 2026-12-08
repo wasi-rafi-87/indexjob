@@ -289,3 +289,30 @@ Monthly living stipend and travel support.`);
   assert.ok(parsed.benefits?.some(item => /living stipend/i.test(item)));
   assert.ok(parsed.benefits?.some(item => /travel support/i.test(item)));
 });
+
+
+test('HTML extraction prefers JobPosting structured data for exact role and employer', () => {
+  const html = '<html><head><title>Careers | Example ATS</title><script type="application/ld+json">' +
+    JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'JobPosting',
+      title: 'Market Research Analyst',
+      hiringOrganization: { '@type': 'Organization', name: 'Northstar Analytics' },
+      description: '<p>Research markets, analyse customer behaviour and prepare reports.</p>',
+      employmentType: 'FULL_TIME',
+      validThrough: '2027-01-15'
+    }) +
+    '</script></head><body><h1>Careers</h1></body></html>';
+  const parsed = parseOpportunityFromHtml(html, 'https://jobs.example.org/role/123');
+  assert.equal(parsed.title, 'Market Research Analyst');
+  assert.equal(parsed.provider, 'Northstar Analytics');
+  assert.equal(parsed.sourceUrl, 'https://jobs.example.org/role/123');
+  assert.equal(parsed.deadline, '2027-01-15');
+  assert.match(parsed.description || '', /Research markets/);
+});
+
+test('plain text extraction does not guess an employer from arbitrary nearby lines', () => {
+  const parsed = parseOpportunityFromText('Marketing Research Analyst\nRemote, Bangladesh\nResponsibilities\nConduct market research and prepare concise reports.');
+  assert.equal(parsed.title, 'Marketing Research Analyst');
+  assert.equal(parsed.provider, 'Provider not identified');
+});
