@@ -174,7 +174,7 @@ export function parseOpportunityFromText(rawText: string, options: { sourceUrl?:
     deadline,
     duration,
     applicationUrl: labelledUrl(text, /\b(apply|application|submit|apply here|application portal)\b.*\b(url|link|https?:)/i),
-    sourceUrl: safeHttpUrl(options.sourceUrl) || labelledUrl(text, /\b(source|official website|opportunity page|programme page|program page)\b.*\b(url|link|https?:)/i);
+    sourceUrl: safeHttpUrl(options.sourceUrl) || labelledUrl(text, /\b(source|official website|opportunity page|programme page|program page)\b.*\b(url|link|https?:)/i),
     description,
     stage: 'discovered',
     addedAt: new Date().toISOString().slice(0,10),
