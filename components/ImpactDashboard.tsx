@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Job, JobAssessmentResult, UserProfileAssessment, LinkedInConnection } from '@/lib/types';
+import { Job, JobAssessmentResult, LinkedInConnection } from '@/lib/types';
 import { findJobsForConnection } from '@/lib/assessment-engine';
 import { ArrowUpRight, BarChart3, BriefcaseBusiness, CircleHelp, Layers3, Network, Target, TrendingUp } from 'lucide-react';
 
