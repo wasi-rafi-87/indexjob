@@ -139,9 +139,11 @@ if (!/draggedJobIdRef\s*=\s*useRef<string \| null>\(null\)/.test(workspacePage)
   || /useState<string \| null>\(null\);\s*\n\s*const \[activeOverStage/.test(workspacePage)) {
   fail('The dragged job identifier must be held in a ref so drag-start does not rerender the entire workspace.');
 }
-if (!/opportunityAssessmentCacheRef\s*=\s*useRef\(new WeakMap<Opportunity/.test(opportunityView)
-  || !/assessmentDayKey/.test(opportunityView)) {
-  fail('Opportunity assessments must be cached by record and profile while retaining deadline-day recalculation.');
+if (/assessOpportunity|OpportunityAssessment|\.score|\.confidence|ranked/.test(opportunityView)
+  || !/onDrop/.test(opportunityView)
+  || !/application\/x-opportunity-id/.test(opportunityView)
+  || !/React\.memo\(function OpportunityCard/.test(opportunityView)) {
+  fail('Opportunity intake must stay unscored, memoized, and support external URL/file drops plus internal stage movement.');
 }
 if (!/React\.memo\(JobCard\)/.test(jobCard)
   || !/React\.memo\(function OpportunitiesView/.test(opportunityView)
