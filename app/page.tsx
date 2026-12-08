@@ -406,6 +406,7 @@ function WorkspaceClient() {
     currentSeniority: profile.currentSeniority,
     customFields: profile.customFields,
     cvAdditionalSections: profile.cvAdditionalSections,
+    cvRawText: profile.cvRawText,
     cvSummary: profile.cvSummary,
     educationBackground: profile.educationBackground,
     excludedIndustries: profile.excludedIndustries,
