@@ -31,6 +31,73 @@ const calibratedProfile: UserProfileAssessment = {
   salaryCurrency: 'BDT', salaryPayPeriod: 'Monthly'
 };
 
+test('the three selected-skill levels have distinct, conservative evidence values', () => {
+  const make = (proficiency: 'Efficient' | 'Learning' | 'Basic'): UserProfileAssessment => ({
+    ...DEFAULT_USER_PROFILE, skillRecords: [{ id: 'skill-1', name: 'Market Research', category: 'Research', proficiency }]
+  });
+  const posting = { ...role, requiredSkills: ['Market Research'], preferredSkills: [], tags: [], requirements: ['Market Research'] };
+  const efficient = calculateSkillFit(posting, make('Efficient'));
+  const basic = calculateSkillFit(posting, make('Basic'));
+  const learning = calculateSkillFit(posting, make('Learning'));
+  assert.ok(efficient.score > basic.score && basic.score > learning.score);
+  assert.equal(efficient.evidenceDetails?.[0].source, 'Self-rated skill');
+  assert.match(efficient.evidenceDetails?.[0].basis || '', /self-reported/i);
+});
+
+test('missing required capabilities stay in the skills denominator rather than disappearing', () => {
+  const posting = { ...role, requiredSkills: ['Excel', 'Rust programming', 'Embedded Linux drivers'], preferredSkills: [], tags: [], requirements: ['Excel', 'Rust programming', 'Embedded Linux drivers'] };
+  const profile: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE, educationBackground: ['BBA in Marketing'],
+    skillRecords: [{ id: 'excel', name: 'Excel', category: 'Business', proficiency: 'Efficient' }]
+  };
+  const result = calculateSkillFit(posting, profile);
+  assert.equal(result.notScored, undefined);
+  assert.equal(result.evidenceCoverage, 33);
+  assert.equal(result.evidenceDetails?.filter(item => item.priority === 'Required' && item.match === 'No evidence').length, 2);
+  assert.equal(result.components.find(item => item.name === 'Required capabilities')?.pointsScored, Math.round(82 / 3));
+});
+
+test('software developer role cannot score as a credible fit from a non-technical business profile', () => {
+  const developer: Job = {
+    ...role, id: 'software-developer-no-match', title: 'Software Developer', department: 'Engineering',
+    industry: 'SaaS & Enterprise', requiredSkills: ['JavaScript', 'TypeScript', 'React', 'Node.js', 'API development'],
+    preferredSkills: ['SQL', 'Docker'], tags: ['JavaScript', 'TypeScript', 'React', 'Node.js'],
+    requirements: ['Build production software using JavaScript, TypeScript, React and Node.js'],
+    responsibilities: ['Design, code, test, debug and deploy software applications.']
+  };
+  const profile: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE, targetRole: 'Business Analyst', currentSeniority: 'Entry-Level',
+    educationBackground: ['BBA in Marketing, Institute of Business Administration'],
+    primarySkills: ['Market Research', 'Business Development'],
+    workExperience: 'Conducted market research, prepared stakeholder reports and supported banking partnership development.',
+    workHistory: [{ role: 'Business Development Intern', employer: 'Bank', description: 'Conducted market research and prepared banking partnership reports.', achievements: [] }],
+    industryExperience: ['Banking'], preferredIndustries: ['Financial Services']
+  };
+  const result = assessJob(developer, profile);
+  assert.ok(result.factorAssessment?.overallRating === null || result.factorAssessment.overallRating <= 2);
+  assert.notEqual(result.decisionLabel, 'Priority application');
+  assert.ok(result.factorAssessment?.priorityGaps.some(item => /software-development skill|software delivery/i.test(item)));
+  assert.ok(result.nextActions.some(item => /capability-development target/i.test(item)));
+});
+
+test('efficient technical skills raise software-role evidence, but remain capped without delivery proof', () => {
+  const developer: Job = {
+    ...role, id: 'software-developer-self-rated', title: 'Software Developer', department: 'Engineering',
+    industry: 'SaaS & Enterprise', requiredSkills: ['JavaScript', 'React'], preferredSkills: [],
+    tags: ['JavaScript', 'React'], responsibilities: ['Build and maintain software applications.']
+  };
+  const profile: UserProfileAssessment = {
+    ...DEFAULT_USER_PROFILE, educationBackground: ['BBA in Marketing'],
+    skillRecords: [
+      { id: 'js', name: 'JavaScript', category: 'Programming', proficiency: 'Efficient' },
+      { id: 'react', name: 'React', category: 'Programming', proficiency: 'Efficient' }
+    ]
+  };
+  const result = assessJob(developer, profile);
+  assert.ok((result.factorAssessment?.overallRating ?? 0) <= 4);
+  assert.ok(result.factorAssessment?.priorityGaps.some(item => /self-rated Efficient/i.test(item)));
+});
+
 test('blank profile and evidence-free roles are not assigned fictional scores', () => {
   assert.equal(calculateSkillFit(role, DEFAULT_USER_PROFILE).notScored, true);
   assert.equal(calculateCompatibility({ ...role, workStyle: 'Not stated', experienceLevel: 'Not stated', salaryRange: 'N/A', salaryCurrency: undefined }, DEFAULT_USER_PROFILE).notScored, true);
@@ -44,7 +111,7 @@ test('skill fit grades self-reported and contextual evidence differently instead
   assert.ok(result.score >= 40 && result.score < 70);
   assert.match(result.verdict, /direct-evidence signals/i);
   assert.ok(result.components.some(c => c.name === 'Required capabilities'));
-  assert.ok(result.evidenceDetails?.some(detail => detail.signal === 'Power BI' && detail.source === 'Supporting skill list'));
+  assert.ok(result.evidenceDetails?.some(detail => detail.signal === 'Power BI' && detail.source === 'Legacy skill list'));
   assert.equal(result.evidenceDetails?.length, 3);
   assert.ok(result.evidenceDetails?.every(detail => detail.match === 'Direct'));
   assert.equal(result.evidenceDetails?.[0].score, 60);
