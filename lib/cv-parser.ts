@@ -468,10 +468,7 @@ export function parseCvTextDetailed(text: string, fileName: string): CvParseResu
       id: `cv-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${index}`,
       name,
       category: skillTools.includes(name) ? 'Tools & systems' : 'CV-recognized skill',
-      proficiency: 'Not rated' as const,
-      evidenceBasis: 'CV-listed' as const,
-      priority: 'Supporting' as const,
-      wantsToUse: false
+      proficiency: 'Learning' as const
     })),
     ...(email ? { contactEmail: email } : {}),
     ...(phone ? { contactPhone: phone } : {}),
