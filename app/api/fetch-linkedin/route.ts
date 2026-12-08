@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { nameFromLinkedInProfileUrl } from '@/lib/linkedin-utils';
 
 export const runtime = 'nodejs';
 export const maxDuration = 12;
@@ -76,6 +77,22 @@ async function readTextLimited(response: Response, maximumBytes: number): Promis
   }
 }
 
+function profileUrlFallback(value: string, reason: string) {
+  const name = nameFromLinkedInProfileUrl(value);
+  return NextResponse.json({
+    name,
+    role: '',
+    company: '',
+    headline: '',
+    linkedinUrl: value,
+    profileUrl: value,
+    source: 'LinkedIn profile URL captured · public details restricted',
+    fieldsFound: name ? ['provisional name from profile URL'] : [],
+    warnings: [reason],
+    requiresReview: true
+  });
+}
+
 function isLinkedInProfileUrl(value: string): boolean {
   try {
     const url = new URL(value);
@@ -86,10 +103,12 @@ function isLinkedInProfileUrl(value: string): boolean {
 }
 
 export async function POST(req: Request) {
+  let attemptedUrl = '';
   try {
     const body = await req.json();
     const rawUrl = String(body?.url || '');
     const parsed = new URL(rawUrl);
+    attemptedUrl = parsed.toString();
     if (!isLinkedInProfileUrl(parsed.toString())) {
       return NextResponse.json({ error: 'Use a valid HTTPS LinkedIn public person profile URL (for example /in/ or legacy /pub/).' }, { status: 400 });
     }
@@ -98,7 +117,7 @@ export async function POST(req: Request) {
     let response: Response | undefined;
     for (let hop = 0; hop <= 3; hop += 1) {
       if (!isLinkedInProfileUrl(current.toString())) {
-        return NextResponse.json({ error: 'The profile URL redirected outside a LinkedIn public person profile.' }, { status: 422 });
+        return profileUrlFallback(parsed.toString(), 'LinkedIn redirected the request to a restricted or signed-in page. The profile URL is retained; verify the name and add role/company from the visible profile.');
       }
       response = await fetch(current.toString(), {
         headers: {
@@ -115,15 +134,15 @@ export async function POST(req: Request) {
     }
 
     if (!response?.ok) {
-      return NextResponse.json({ error: `LinkedIn returned ${response?.status || 'an unavailable response'}. You can still save the profile URL and add verified details manually.` }, { status: 422 });
+      return profileUrlFallback(parsed.toString(), `LinkedIn returned ${response?.status || 'an unavailable response'} to an automated request. Add role and employer from the visible profile.`);
     }
     const contentType = response.headers.get('content-type') || '';
     if (contentType && !/text\/(?:html|plain)|application\/(?:xhtml\+xml|ld\+json)/i.test(contentType)) {
-      return NextResponse.json({ error: 'LinkedIn returned a non-HTML response; add profile details manually.' }, { status: 415 });
+      return profileUrlFallback(parsed.toString(), 'LinkedIn did not return a readable public profile page. Add role and employer from the visible profile.');
     }
     const contentLength = Number(response.headers.get('content-length') || 0);
     if (contentLength > 2_500_000) {
-      return NextResponse.json({ error: 'The public profile response was too large to process safely.' }, { status: 413 });
+      return profileUrlFallback(parsed.toString(), 'The public profile page exceeded the safe import limit. Add role and employer from the visible profile.');
     }
 
     const html = await readTextLimited(response, 2_500_000);
@@ -144,7 +163,7 @@ export async function POST(req: Request) {
     const company = jsonLd.company || headline.match(/\bat\s+([^|•,\n]+)/i)?.[1]?.trim() || titleParts[2] || '';
 
     if (!name && !headline) {
-      return NextResponse.json({ error: 'LinkedIn returned a sign-in or restricted page rather than public profile details. Save the URL and add the visible details manually.' }, { status: 422 });
+      return profileUrlFallback(parsed.toString(), 'LinkedIn returned a sign-in or restricted page. The profile URL is retained; paste its visible card text to fill role and employer.');
     }
 
     return NextResponse.json({
@@ -156,10 +175,14 @@ export async function POST(req: Request) {
       linkedinUrl: parsed.toString(),
       profileUrl: parsed.toString(),
       source: 'Public LinkedIn page metadata',
+      requiresReview: !jsonLd.name || !jsonLd.role || !jsonLd.company,
       fetchedAt: new Date().toISOString(),
       fieldsFound: [name && 'name', role && 'role', company && 'company', headline && 'headline', profileImageUrl && 'profile image'].filter(Boolean)
     });
   } catch {
-    return NextResponse.json({ error: 'LinkedIn could not expose public profile details. It often restricts automated access; paste visible profile text or add the details manually.' }, { status: 422 });
+    if (attemptedUrl && isLinkedInProfileUrl(attemptedUrl)) {
+      return profileUrlFallback(attemptedUrl, 'LinkedIn blocked or timed out during the public preview request. Your URL has been captured; paste the visible profile text for more complete details.');
+    }
+    return NextResponse.json({ error: 'Paste a valid LinkedIn person-profile URL.' }, { status: 422 });
   }
 }
