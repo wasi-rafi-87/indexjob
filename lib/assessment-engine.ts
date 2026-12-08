@@ -1459,7 +1459,7 @@ function assessJobEligibility(job: Job, profile: UserProfileAssessment): JobElig
     caveats: unique(caveats),
     explanation: decision === 'No'
       ? 'NO: a recorded work, location, exclusion or eligibility condition conflicts with this posting. Capability assessment and role-fit scoring are paused. Review the reasons below; this is a practical fit decision, not a legal determination.'
-      : 'YES: no known hard work or eligibility conflict was found, so the role can proceed to capability assessment. Unresolved facts remain visible as caveats; YES is not legal clearance or an employer eligibility confirmation.'
+      : `${/self-confirmed|self-attestation/i.test(base.explanation) ? `${base.explanation} ` : ''}YES: no known hard work or eligibility conflict was found, so the role can proceed to capability assessment. Unresolved facts remain visible as caveats; YES is not legal clearance or an employer eligibility confirmation.`
   };
 }
 
